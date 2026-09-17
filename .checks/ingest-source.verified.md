@@ -1,0 +1,96 @@
+# ingest-source Verification
+
+**Verdict**: PASS
+**Profile**: light (no `## tlc-implement` section in `CLAUDE.md`, no `AGENTS.md`; default applies)
+**Diff range**: f5e2101..HEAD (83eb0d4) - `61e5499` checklist, `c49069d` feature, `83eb0d4` tests
+**Round**: 1 - full
+**Verifier**: independent sub-agent (author != verifier)
+
+Files in range: `.checks/ingest-source.md`, `skills/ingest-source/SKILL.md`, `skills/ingest-source/references/anchors.md`, `skills/ingest-source/scripts/ingest.py`, `skills/ingest-source/scripts/ingest.sh`, `skills/quiz-me/SKILL.md` (line 37 only), `tests/test_ingest_source.py`.
+
+## Steps that did not run under `light`
+
+Named here so a skipped step is distinguishable from a forgotten one:
+
+- Step 1, the per-screen enumeration of binding sources against checks (`ui`). The sources were opened and the concrete values the checks name were compared (table below); no enumeration of uncovered elements was made.
+- Step 3, the `Coverage` join recompute (`standard`, `ui`). The checklist carries a voluntary `Coverage` table; it was read, not recomputed.
+- Step 3, `Test policy` verdicts (`standard`, `ui`). The checklist also carries no `## Test policy` section.
+- Step 4, fault injection (`standard`, `ui`). No mutant was run; nothing here says the suite can catch a regression.
+
+## Binding sources
+
+| Source | Opened | Contradiction | Uncovered |
+|---|---|---|---|
+| `.tasks/ingest-source.md` (15 criteria, exit-code contract, Unresolved defaults) | yes - read in full | none on the values the checks fix: exit `0/2/3/4`, reason line `no text: <reason>. Save the text as .md and run /quiz-me file.md`, 100-word floor (Unresolved 3), `Pages 1-10` / `p.1` (Unresolved 8), one item per 600 s titled `mm:ss` (Unresolved 2), reuse on same `source` (Unresolved 1), slug <= 60, `anki: {"deck": "Learn"}`, `duration_s` youtube-only, crit. 13 frontmatter literals, `--dir` > `STUDY_DIR` > `~/study` | not enumerated (step 1 is `ui`). Noted: crit. 4 names two input forms (`youtu.be/<id>`, `www.youtube.com/watch?v=<id>`); C7 claims `youtu.be` only and hands `watch?v=` to the extra test `test_youtube_url_forms_share_folder` (`tests/test_ingest_source.py:371-374`), which proves folder identity, not the C7 fields |
+| `.design/learning-flow.md` - Journey step 2 (l.31), States "Empty source" (l.42) and "First run" (l.43), Adds for `ingest-source` (l.112-114), Decisions "Intermediate contract" (l.245) and "Scripts runtime" (l.266) | yes - lines 26-53, 110-114, 237-267 | none: C17-C19 fail with reason + alternative and no folder (l.42); C1 creates `~/study` and the slug folder (l.43); C25 frontmatter literals equal l.112; C28 PEP 723 + `uv run` equal l.113/l.266 | not enumerated (step 1 is `ui`) |
+| `docs/contracts.md` (literal `meta.json` and `content.md` examples) | yes - read in full | none: C3 key set equals the example's keys; C7 header `# <title>` / `Source: https://youtu.be/<id>` and the `[mm:ss](https://youtu.be/<id>?t=<s>)` form equal the youtube example; C13 `<!-- p.N -->` equals the pdf example; C12/C15 heading anchors equal the web/markdown row | not enumerated (step 1 is `ui`) |
+
+## Checks
+
+Every proof ran inside the one gate invocation below (exit 0). "PASSED" is the per-item pytest line for that test name. Line numbers are `tests/test_ingest_source.py` unless another file is named. Helper `refused(proc, code)` at `:123-129` asserts `proc.returncode == code`, `proc.stdout == ""`, and `len(proc.stderr.splitlines()) == 1`; `NO_TEXT_LINE` at `:42` is `^no text: .+\. Save the text as \.md and run /quiz-me file\.md$`; `VIDEO_URL` at `:40` is `https://youtu.be/zjkBMFhNj_g`.
+
+| Check | Claim | Proof run | Evidence | Result |
+|---|---|---|---|---|
+| C1 | `STUDY_DIR` unset, `~/study` absent: creates `~/study/<slug>/content.md` + `meta.json`, slug alone on stdout, exit 0 | `test_c01_default_study_dir` PASSED | `:194` `env=base_env(HOME=str(home))` (`:104` drops `STUDY_DIR`); `:195` `proc.returncode == 0`; `:196` `proc.stdout.splitlines() == ["default-study-dir"]`; `:197-199` `(home / "study" / "default-study-dir" / "content.md").is_file()` and `meta.json` | PASS |
+| C2 | `--dir` > `STUDY_DIR` > `~/study` | `test_c02_dir_precedence` PASSED | `:207-210` with `STUDY_DIR` set and `--dir`: `(by_flag / "precedence" / "meta.json").is_file()`, `not by_env.exists()`, `not (home / "study").exists()`; `:212-214` env only: `(by_env / ...).is_file()`, `not (home / "study").exists()`; `:216-217` neither: `(home / "study" / "precedence" / "meta.json").is_file()` | PASS |
+| C3 | `meta.json` key set and values | `test_c03_meta_contract` PASSED | `:225` `set(meta) == {"slug", "source_type", "source", "title", "lang", "fetched_at", "words", "outline", "anki"}`; `:226` `meta["slug"] == slug == (study / slug).name`; `:227` `source_type in ("youtube", "web", "pdf", "markdown")`; `:228` `meta["source"] == str(source.resolve())`; `:231` `ISO_WITH_OFFSET.match(meta["fetched_at"])` (`:43`); `:232` `meta["words"] == len(content.split())`; `:233` ids `== ["s1", "s2", "s3"]`; `:234` `set(item) == {"id", "title", "anchor"}`; `:235` `meta["anki"] == {"deck": "Learn"}`; `:236` `"duration_s" not in meta` | PASS |
+| C4 | slug = kebab ASCII of `title`, <= 60 chars | `test_c04_slug_rule[...]` x2 PASSED | `:242` `("Ação: Ünïcode & Punctuation!!!  Test", "acao-unicode-punctuation-test")`; `:243` 30 words -> `"-".join(["word"] * 12)` (59 chars); `:249` `printed == slug`; `:250` `len(printed) <= 60`; `:251` `re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", printed)` | PASS |
+| C5 | same slug, different `source`: first left alone, then `-2`, `-3` | `test_c05_collision_suffix` PASSED | `:258-261` three `same.md` with title "Same Title" in `copy1..3`; `:266` `[first, second, third] == ["same-title", "same-title-2", "same-title-3"]`; `:267` `{p.name: p.read_bytes() for p in (study / first).iterdir()} == snapshot`; `:268` third `meta["source"] == str(sources[2].resolve())` | PASS |
+| C6 | same `source` reuses folder; two files overwritten; others byte-identical | `test_c06_reingest_reuses_folder` PASSED | `:282` `ok(run_py(str(source), study=study)) == slug`; `:283` `[p.name for p in study.iterdir()] == [slug]`; `:285` `content == source.read_text("utf-8") != before["content.md"].decode()`; `:286` `meta.json.read_bytes() != before["meta.json"]`; `:289` `(folder / name).read_bytes() == data` for every other file | PASS |
+| C7 | youtube: `# <title>`, `Source: https://youtu.be/<id>`, `source_type`, `lang`, `duration_s` | `test_c07_youtube_meta` PASSED (network) | `:313` `first == f"# {info['title']}"`; `:314` `second == f"Source: {VIDEO_URL}"`; `:315` `meta["source_type"] == "youtube"`; `:316` `meta["source"] == VIDEO_URL`; `:318` `meta["lang"] == fetched.language_code`; `:320` `meta["duration_s"] == round(last["start"] + last["duration"])` | PASS |
+| C8 | one outline item per chapter, in order, `anchor` = start as `mm:ss` | `test_c08_youtube_outline_chapters` PASSED (network) | `:329` `len(chapters) > 1`; `:330-332` `meta["outline"] == [{"id": f"s{i}", "title": c["title"], "anchor": mmss(int(c["start_time"]))} for i, c in enumerate(chapters, 1)]` | PASS |
+| C9 | anchor precedes text at every chapter start; label == seconds; <= 60 s apart | `test_c09_youtube_anchors` PASSED (network) | `:343-344` `video_id == VIDEO_ID`, `label == mmss(seconds)`; `:346-349` per chapter `any(line.startswith(f"[{mmss(start)}]({VIDEO_URL}?t={start}) ") and line[len(anchor):].strip() ...)`; `:351` `seconds == sorted(seconds)`; `:352` `max(b - a for a, b in zip(seconds, seconds[1:])) <= 60` | PASS |
+| C10 | no chapters: one item every 600 s from `00:00`, titled `mm:ss` | `test_c10_youtube_without_chapters` PASSED | `:356` 1500 s of segments; `:360-364` `doc.outline == [{"id": "s1", "title": "00:00", "anchor": "00:00"}, {"s2", "10:00"}, {"s3", "20:00"}]`; `:367` `f"[{anchor}](https://youtu.be/abcdefghijk?t={secs})" in doc.content` | PASS |
+| C11 | web: `content.md` is defuddle's markdown; `title`, `lang` from defuddle | `test_c11_web_defuddle` PASSED (network) | `:401` `content.strip() == web_expected["content"].strip()`; `:402` `meta["title"] == web_expected["title"]`; `:403` `meta["lang"] == web_expected["language"]`; `:404` `meta["source"] == WEB_URL` | PASS |
+| C12 | outline per `#`/`##` heading, anchor = heading text, `web`, no `duration_s` | `test_c12_web_outline` PASSED (network) | `:413` `meta["outline"] == [{"id": f"s{i}", "title": h, "anchor": h} for i, h in enumerate(headings, 1)]` (`headings` via `HEADING` `^#{1,2}` at `:45`); `:414` `== "web"`; `:415` `"duration_s" not in meta` | PASS |
+| C13 | pdf: `<!-- p.N -->` per page; tens grouping; metadata title; `pdf` | `test_c13_pdf_pages_outline` PASSED | `:431` 23 pages, `title="Fixture Paper"`; `:435` `f"<!-- p.{n} -->\nPage {n} " in content` for n in 1..23; `:436` marker sequence `== list(range(1, 24))`; `:437-441` `meta["outline"] == [{"s1", "Pages 1-10", "p.1"}, {"s2", "Pages 11-20", "p.11"}, {"s3", "Pages 21-23", "p.21"}]`; `:442` `meta["title"] == "Fixture Paper"`; `:443` `== "pdf"` | PASS |
+| C14 | pdf without metadata title -> file stem | `test_c14_pdf_title_stem` PASSED | `:449` `untitled-scan-notes.pdf` with no title; `:452` `meta["title"] == "untitled-scan-notes"`; `:453` `slug == "untitled-scan-notes"` | PASS |
+| C15 | `.md` verbatim; outline from `#`/`##`; title = first `#`; `markdown` | `test_c15_markdown_verbatim` PASSED | `:466` `(study / slug / "content.md").read_bytes() == text.encode("utf-8")`; `:467-471` `meta["outline"] == [Verbatim Notes, Second part, Third part]` (`###` and fenced `#` excluded, `:459-460`); `:472` `meta["title"] == "Verbatim Notes"`; `:473` `== "markdown"` | PASS |
+| C16 | headless `.md` -> stem; `.txt` verbatim, `outline: []`, stem, `markdown` | `test_c16_text_and_headless_markdown` PASSED | `:482` `meta["title"] == "loose-notes"`; `:483` outline from the `##`; `:490` `content.md.read_bytes() == data`; `:491` `meta["outline"] == []`; `:492` `meta["title"] == "plain-text"`; `:493` `== "markdown"` | PASS |
+| C17 | captions disabled / absent / unavailable video: exit 3, the reason line, no folder | `test_c17_no_captions[disabled]`, `[absent]`, `test_c17_unavailable_video` (network) PASSED | `:510-511` `TranscriptsDisabled` / `[]`; `:514-516` `pytest.raises(SystemExit)` -> `exit_info.value.code == 3`; `:518` `captured.out == ""`; `:519-520` `len(captured.err.splitlines()) == 1`, `NO_TEXT_LINE.match(...)`; `:521` `not study.exists()`; `:527` `refused(run_py("https://youtu.be/aaaaaaaaaaa", study=study), 3)`; `:528` `NO_TEXT_LINE.match(line)`; `:529` `not study.exists()` | PASS |
+| C18 | under 100 words: exit 3, that line, no folder | `test_c18_short_text` PASSED | `:535` `words(99)`; `:536` `refused(run_py(str(short), study=study), 3)`; `:537` `NO_TEXT_LINE.match(line)`; `:538` `not study.exists()`; `:541-542` `words(100)` -> `ok(...) == "enough"` | PASS |
+| C19 | zero-character PDF: exit 3, that line, no folder | `test_c19_scanned_pdf` PASSED | `:547` `write_pdf(..., 3, text=False)`; `:548` `refused(run_py(str(source), study=study), 3)`; `:549` `NO_TEXT_LINE.match(line)`; `:550` `not study.exists()` | PASS |
+| C20 | `defuddle` missing: exit 4, one stderr line naming `defuddle` and `npm install -g defuddle`, no folder | `test_c20_missing_defuddle` PASSED | `:557` subprocess with `PATH=<empty dir>`; `:558` `refused(proc, 4)`; `:559` `"defuddle" in line`; `:560` `"npm install -g defuddle" in line`; `:561` `not study.exists()` | PASS |
+| C21 | `uv` missing: exit 4, one stderr line naming `uv` and its install command | `test_c21_missing_uv` PASSED | `:572` `run_sh(...)` with `PATH` holding only `dirname`, `pwd`; `:573` `refused(proc, 4)`; `:574` `re.search(r"\buv\b", line)`; `:575` `"astral.sh/uv/install.sh" in line`; `:576` `not study.exists()` | PASS |
+| C22 | six bad arguments: exit 2, one stderr line with the hint, no folder | `test_c22_bad_argument[...]` x6 PASSED | `:580` cases `bare word, missing file, docx, unknown flag, no argument, youtube without id`; `:588-593` the argv per case; `:595` `refused(run_py(*args, study=study), 2)`; `:596` `"<url | file.pdf | file.md" in line`; `:597` `"--dir <study dir>" in line`; `:598` `not study.exists()` | PASS |
+| C23 | quiz-me Step 0, before preflight: `http(s)://` or existing `.pdf/.md/.txt` invokes `ingest-source`; slug replaces the argument | `test_c23_quizme_step0_ingest` PASSED | `:606` `text.index("### Step 0") < text.index("### Step 1: Preflight")`; `:608-609` `needle in step0` for `"http://", "https://", ".pdf", ".md", ".txt", "`ingest-source` skill", "slug"`; `:610` `re.search(r"slug.*every step below", step0, re.S)` (target text `skills/quiz-me/SKILL.md:32-40`) | PASS |
+| C24 | exit 2/3/4: print the stderr line, stop, no `questions.json` | `test_c24_quizme_stops_on_ingest_failure` PASSED | `:615` `"2, 3 or 4" in step0`; `:616` `"stderr" in step0`; `:617` `"stop" in step0`; `:618` `"questions.json" in step0` (target `skills/quiz-me/SKILL.md:37`, the one in-range line) | PASS |
+| C25 | SKILL.md frontmatter literals; single-line description <= 1024 with the four phrases | `test_c25_skill_frontmatter` PASSED | `:626` `data["name"] == "ingest-source"`; `:627` `data["argument-hint"] == "<url | file.pdf | file.md> [--dir <study dir>]"`; `:628` `data["allowed-tools"] == "Bash(${CLAUDE_SKILL_DIR}/scripts/* *)"`; `:629-631` `data["license"]`, `data["metadata"]["author"]`, `data["metadata"]["version"] == "1.0.0"`; `:633` `len(description_lines) == 1`; `:636` `"\n" not in description`; `:637` `len(description) <= 1024`; `:638-639` `phrase in description` for `ingest`, `fetch the transcript`, `extract this article`, `normalize this source` | PASS |
+| C26 | body <= 500 lines; `validate_skill.py skills/ingest-source` exits 0 | `test_c26_validate_skill` PASSED | `:644` `len(body) <= 500`; `:645` `VALIDATE_SKILL.is_file()` (`:37` -> `~/.claude/skills/skill-architect/scripts/validate_skill.py`, present); `:646-647` `subprocess.run([sys.executable, str(VALIDATE_SKILL), str(SKILL)])` -> `run.returncode == 0` | PASS |
+| C27 | `anchors.md`: a fenced section each for youtube/web/pdf/markdown; the four rules | `test_c27_anchors_reference` PASSED | `:654-657` `text.index(f"\n## {name}\n")` for each of the four, `"```" in sections[name]`; `:658` `"chapter" in sections["youtube"] and "60 s" in sections["youtube"]`; `:659` `"<!-- p.N -->" in sections["pdf"]`; `:660` "`#`" and "`##`" in `sections["web"]`; `:661` `"outline: []" in sections["markdown"]` | PASS |
+| C28 | PEP 723 block with `youtube-transcript-api`, `pymupdf`; wrapper uses `uv run`; no `pip install` | `test_c28_pep723_block` PASSED | `:669` `lines[0] == "# /// script"`; `:670` `lines.index("# ///")`; `:673` `{"youtube-transcript-api", "pymupdf"} <= set(dependencies)`; `:675` `"uv run" in wrapper and "ingest.py" in wrapper`; `:676-677` `"pip install" not in wrapper`, `not in source` (code: `ingest.py:2-5`, `ingest.sh:9` `exec uv run --quiet --script "$here/ingest.py" "$@"`) | PASS |
+
+28 of 28 checks proven. Every named test exists in `tests/test_ingest_source.py` (definition lines: 190, 202, 220, 246, 255, 271, 308, 324, 336, 355, 398, 408, 429, 447, 456, 476, 500, 525, 532, 545, 553, 564, 582, 604, 613, 624, 642, 664) and appeared individually as PASSED.
+
+## Test policy rows
+
+Not run (`light`). The checklist carries no `## Test policy` section either.
+
+## Faults injected
+
+Not run (`light`).
+
+## Coverage
+
+The checklist carries a voluntary `Coverage` table (7 sets). Read, not recomputed - recomputation is outside `light`. Both extra tests it and `Swept` cite exist and passed: `test_youtube_url_forms_share_folder` (`:371-374`, asserts `watch?v=` lands in the same folder) and `test_web_fetch_failure` (`:419-423`, `refused(..., 3)`, `NO_TEXT_LINE`, no folder).
+
+## Swept and Landing rows read against the code
+
+- No `Swept` row resolves to *existing behaviour*: each cites a check, `n/a`, or *not in scope* (concurrency - policy, nothing to verify in code).
+- Landing "re-implements `iso_now` and the heading regex of `quiz-me/scripts/_study.py`": holds in substance. `_study.py:45-46` `iso_now` returns `datetime.now().astimezone().isoformat(timespec="seconds")`; `ingest.py:350` inlines the identical expression (no function of that name). `_study.py:19` `HEADING` `^(#{1,6})...`; `ingest.py:46` `OUTLINE_HEADING` `^#{1,2}[ \t]+(.+?)[ \t]*#*[ \t]*$`.
+- Landing one-way door "shell wrapper": `ingest.sh:5-9` is `command -v uv` -> exit 4 with the install line, else `exec uv run --quiet --script "$here/ingest.py" "$@"`. Matches.
+- Landing one-way door "`yt-dlp` joins the dependencies": `ingest.py:4` `dependencies = ["youtube-transcript-api", "pymupdf", "yt-dlp"]`. Matches.
+- Landing "`skills/quiz-me/scripts/preflight.py` (one message line), and the 'until it ships' wording in `README.md` and `docs/contracts.md`": **not in the range.** `git diff --stat f5e2101..HEAD` lists seven files and none of these three; `git log -S'until it ships' --all` hits only the checklist commit `61e5499`; `preflight.py:50` last changed at base `f5e2101`. The Landing describes edits that were not made.
+
+## Gaps (ranked)
+
+1. **Landing cites three files the diff does not touch** - `skills/quiz-me/scripts/preflight.py`, `README.md`, `docs/contracts.md` (see above). No check rests on them, so the verdict stands; the checklist's own account of what the change touches is wrong on this line.
+2. **Criterion 4 names two YouTube input forms; the numbered checks prove one** - C7 is scoped to `https://youtu.be/<id>`; `www.youtube.com/watch?v=<id>` is proven only for folder identity by the extra test at `:371-374`, never for the C7 fields. Sampling note against the criterion-to-check mapping, not against C7's own claim.
+3. **C17 crosses the process boundary for one of its three reasons** - "captions disabled" and "absent" assert `SystemExit.code == 3` in-process (`:516`) with `capsys`; only "unavailable video" reads a real exit code (`:527`). Declared in the checklist's Coverage note; not a level gap by the procedure's definition (not all proofs sit below the boundary).
+4. **C11 compares after `.strip()`** (`:401`) - the claim says `content.md` *is* the Markdown defuddle returns; trailing/leading whitespace differences would pass. Precision note.
+5. **C7 and C11 expected values are live-library objects, not literals** - `info['title']`, `fetched.language_code`, `web_expected["title"]`. The assertion expressions encode the checklist rule (`round(last["start"] + last["duration"])`), which is the best a network-backed proof can do; recorded so the reader knows no literal value is pinned.
+6. **C23's subject pre-dates the range** - `### Step 0` of `skills/quiz-me/SKILL.md` exists at base `f5e2101`; only line 37 changed in-range (C24's `"questions.json"` needle). C23 is a green proof over existing text; criterion 11 is satisfied at HEAD regardless.
+
+## Gate
+
+`cd /Users/cadu/workspace/github/skills && uv run --script tests/test_ingest_source.py` - 47 passed, 0 failed (exit 0, 15.43 s). The 28 checks resolve to 36 of the 47 collected items (C4 x2, C17 x3, C22 x6); the remaining 11 are the extra tests named in Swept/Coverage (`test_reingest_keeps_anki_block`, `test_youtube_url_forms_share_folder`, `test_youtube_id_forms` x8, `test_web_fetch_failure`).

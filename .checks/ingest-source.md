@@ -26,6 +26,7 @@ Touches `skills/ingest-source/` (new: `SKILL.md`, `references/anchors.md`, `scri
 | YouTube `meta.json.source` is canonical | `https://youtu.be/<id>` whatever form was pasted (`watch?v=`, `youtu.be`, `shorts/`, `live/`, `embed/`); `content.md` `Source:` line and every anchor use the same URL | the URL as given - the same video pasted in two forms would make a `-2` folder and lose the `cards.json` exclusion list of the first |
 | A shell wrapper in front of a PEP 723 script | `scripts/ingest.sh`: `command -v uv` or exit 4 with the install line, else `exec uv run --quiet --script ingest.py "$@"`; the first script in the collection with a wrapper | the bare shebang, the convention in `quiz-me` - a missing `uv` exits 127 from `env`, which is outside the `0/2/3/4` contract quiz-me consumes |
 
+- The `preflight.py` message line and the README/contracts wording named above landed in the baseline commit `f5e2101` (the whole repository was untracked until then), so they sit outside the feature range `f5e2101..HEAD`; no check rests on them
 - Nothing else in this change is hard to reverse: the `## <chapter>` lines in a youtube `content.md`, the transcript-language heuristic, `.txt` as `source_type: markdown`, the 100-word floor on every type, and keeping the existing `anki` block on re-ingest are all rewritten by the next ingest
 
 ## Checks
