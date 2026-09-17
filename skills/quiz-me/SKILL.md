@@ -34,7 +34,7 @@ You write exactly one file by hand: `questions.json`. Every other file comes fro
 When the first argument starts with `http://` or `https://`, or is an existing path ending in `.pdf`, `.md` or `.txt`, invoke the `ingest-source` skill with that argument (the Skill tool, `args` = the source as given) before anything else. Its script prints the slug as the only line on stdout.
 
 - Exit 0: use that slug as `<slug>` in every step below. A source ingested before reuses its folder, so its `cards.json` still feeds the exclusion list.
-- Exit 2, 3 or 4: print the single stderr line as is and stop. Write nothing.
+- Exit 2, 3 or 4: print the single stderr line as is and stop. Write nothing, not even `questions.json`.
 - Skill not installed: say so, point at `./install.sh` in the skills repository, and stop.
 
 A slug skips this step.
