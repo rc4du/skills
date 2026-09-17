@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz</title>
+<style>
+  :root {
+    --bg: #f5f3ee;
+    --ink: #111111;
+    --muted: #6b6b6b;
+    --blue: #6b9bd2;
+    --green: #8fbc8f;
+    --green-ink: #5a9a5a;
+    --green-pale: #eef4e8;
+    --yellow: #f0c060;
+    --yellow-ink: #c9962b;
+    --yellow-pale: #fdf6e3;
+    --red: #d9776b;
+    --red-ink: #c0392b;
+    --red-pale: #fbe9e7;
+    --blue-ink: #3b6fb0;
+    --blue-pale: #e8f0fa;
+    --sans: "IBM Plex Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --mono: "IBM Plex Mono", "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 18px; line-height: 1.45; padding: 32px 16px 64px; }
+  .card { max-width: 960px; margin: 0 auto; background: #fff; border: 2px solid var(--ink); padding: 40px; }
+  .label { font-family: var(--mono); font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+  .label.plain { text-transform: none; letter-spacing: 0.06em; }
+  h1 { font-size: 32px; line-height: 1.25; margin: 12px 0 28px; font-weight: 700; }
+  h1.prompt { font-size: 28px; }
+  .options { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 28px; }
+  .option { display: block; width: 100%; text-align: left; font: inherit; padding: 20px 22px; background: #fff; color: var(--ink); border: 2px solid var(--ink); border-radius: 0; cursor: pointer; }
+  .option:hover:not(:disabled) { background: var(--bg); }
+  .option.selected, .option.selected:hover { background: var(--blue); color: #fff; box-shadow: 4px 4px 0 var(--ink); }
+  .option:disabled { cursor: default; }
+  .free { display: flex; gap: 12px; align-items: stretch; margin-bottom: 16px; flex-wrap: wrap; }
+  .free-input { flex: 1 1 320px; font: inherit; padding: 16px 18px; border: 2px solid var(--ink); border-radius: 0; background: #fff; min-width: 0; }
+  .free-input:focus { outline: none; box-shadow: 4px 4px 0 var(--ink); }
+  .hint { border-left: 4px solid var(--blue); background: var(--blue-pale); padding: 14px 18px; margin-bottom: 28px; }
+  .btn { font-family: var(--mono); font-weight: 700; font-size: 15px; letter-spacing: 0.1em; text-transform: uppercase; padding: 16px 26px; border: 2px solid var(--ink); border-radius: 0; background: #fff; color: var(--ink); cursor: pointer; box-shadow: 4px 4px 0 var(--ink); }
+  .btn:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); }
+  .btn:disabled { cursor: default; opacity: 0.45; box-shadow: none; }
+  .btn-green { background: var(--green); color: #fff; }
+  .btn-yellow { background: var(--yellow); color: var(--ink); }
+  .btn-blue { background: var(--blue); color: #fff; }
+  .btn-outline { background: #fff; color: var(--ink); box-shadow: none; }
+  .btn-toggle { background: #fff; color: var(--ink); box-shadow: none; border-style: dashed; }
+  .btn-toggle.on { background: var(--ink); color: #fff; border-style: solid; }
+  .btn-small { padding: 12px 18px; font-size: 13px; }
+  .btn-link { font-family: var(--mono); font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; background: none; border: none; color: var(--muted); text-decoration: underline; cursor: pointer; padding: 8px 0; margin-left: auto; }
+  .actions, .nav { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 8px 0 28px; }
+  .nav { margin-top: 32px; margin-bottom: 0; }
+  .band { border-left: 4px solid; padding: 20px 24px; margin: 8px 0 8px; }
+  .band-title { font-weight: 700; margin-bottom: 8px; }
+  .band .explanation { margin-top: 10px; color: #333; }
+  .band .meta { margin-top: 12px; font-size: 15px; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  .band a { color: inherit; }
+  .ok { border-color: var(--green-ink); background: var(--green-pale); }
+  .ok .band-title, .ok strong { color: var(--green-ink); }
+  .bad { border-color: var(--red-ink); background: var(--red-pale); }
+  .bad .band-title, .bad strong { color: var(--red-ink); }
+  .skip { border-color: var(--yellow-ink); background: var(--yellow-pale); }
+  .skip .band-title, .skip strong { color: var(--yellow-ink); }
+  .pending { border-color: var(--blue-ink); background: var(--blue-pale); }
+  .pending .band-title, .pending strong { color: var(--blue-ink); }
+  .tag { font-family: var(--mono); font-size: 12px; letter-spacing: 0.1em; padding: 2px 8px; border: 1px solid currentColor; }
+  .score-box { border: 2px solid var(--ink); background: var(--bg); text-align: center; padding: 36px 24px; margin-bottom: 40px; }
+  .score { font-family: var(--mono); font-weight: 700; font-size: 64px; line-height: 1.1; margin: 12px 0; }
+  .score-sub { color: var(--muted); }
+  .section { border-bottom: 1px solid #cfcfcf; padding-bottom: 10px; margin-bottom: 16px; }
+  .select-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+  .select-row label { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+  .legend { color: var(--muted); font-size: 14px; margin: -8px 0 20px; }
+  input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--ink); cursor: pointer; margin: 0; flex: 0 0 22px; }
+  .row { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 16px; }
+  .row-body { flex: 1; border-left: 4px solid; padding: 16px 20px; min-width: 0; }
+  .row-head { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; }
+  .qname { font-weight: 700; }
+  .badge { font-family: var(--mono); font-size: 12px; letter-spacing: 0.1em; padding: 4px 10px; color: #fff; }
+  .ok .qname { color: var(--green-ink); } .ok .badge { background: var(--green); }
+  .bad .qname { color: var(--red-ink); } .bad .badge { background: var(--red); }
+  .skip .qname { color: var(--yellow-ink); } .skip .badge { background: var(--yellow); color: var(--ink); }
+  .pending .qname { color: var(--blue-ink); } .pending .badge { background: var(--blue); }
+  .none { border-color: #bbb; background: #f7f7f7; } .none .badge { background: #999; }
+  .row-body div { overflow-wrap: anywhere; }
+  .status { margin-top: 16px; font-family: var(--mono); font-size: 14px; letter-spacing: 0.04em; min-height: 1.4em; }
+  .status.err { color: var(--red-ink); }
+  @media (max-width: 640px) {
+    body { padding: 12px 8px 40px; font-size: 16px; }
+    .card { padding: 22px 18px; }
+    .options { grid-template-columns: 1fr; }
+    h1.prompt { font-size: 22px; }
+    .score { font-size: 48px; }
+    .btn { padding: 14px 18px; font-size: 13px; }
+  }
+</style>
+</head>
+<body>
+<main id="app" class="card"></main>
+<script id="quiz-data" type="application/json">__QUIZ_DATA__</script>
+<script>
+(function () {
+  'use strict';
+
+  var data = JSON.parse(document.getElementById('quiz-data').textContent);
+  var Q = data.questions;
+  var N = Q.length;
+  var KEY = 'quiz:' + data.slug;
+  var POST_PATH = '/results';
+  var app = document.getElementById('app');
+  document.title = 'Quiz · ' + data.slug;
+
+  var BAND = { ok: 'Correct!', bad: 'Incorrect', skip: 'Skipped', pending: 'Pending review' };
+  var BADGE = { ok: 'CORRECT', bad: 'INCORRECT', skip: 'SKIPPED', pending: 'PENDING', none: 'NOT ANSWERED' };
+
+  function emptyAnswer() {
+    return { user_answer: null, skipped: false, guessed: false, hint_used: false, submitted: false, correct: null, flag: null };
+  }
+
+  function freshState() {
+    var answers = {};
+    Q.forEach(function (q) { answers[q.id] = emptyAnswer(); });
+    return { generated_at: data.generated_at, index: 0, view: 'quiz', sent: false, answers: answers };
+  }
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (!raw) { return freshState(); }
+      var saved = JSON.parse(raw);
+      if (!saved || saved.generated_at !== data.generated_at || !saved.answers) { return freshState(); }
+      Q.forEach(function (q) { if (!saved.answers[q.id]) { saved.answers[q.id] = emptyAnswer(); } });
+      if (typeof saved.index !== 'number' || saved.index < 0 || saved.index >= N) { saved.index = 0; }
+      if (saved.view !== 'results') { saved.view = 'quiz'; }
+      return saved;
+    } catch (e) {
+      return freshState();
+    }
+  }
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* private mode: the quiz still works for this tab */ }
+  }
+
+  var state = load();
+
+  function h(tag, attrs, children) {
+    var el = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      var v = attrs[k];
+      if (k === 'class') { el.className = v; }
+      else if (k === 'text') { el.textContent = v; }
+      else if (k.indexOf('on') === 0) { el.addEventListener(k.slice(2), v); }
+      else if (k === 'disabled' || k === 'checked') { el[k] = !!v; }
+      else if (k === 'value') { el.value = v; }
+      else { el.setAttribute(k, v); }
+    });
+    (children || []).forEach(function (c) {
+      if (c === null || c === undefined) { return; }
+      el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    });
+    return el;
+  }
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+
+  function isoLocal(d) {
+    var off = -d.getTimezoneOffset();
+    var sign = off >= 0 ? '+' : '-';
+    var abs = Math.abs(off);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + sign + pad(Math.floor(abs / 60)) + ':' + pad(abs % 60);
+  }
+
+  function correctText(q) {
+    return q.type === 'free' && q.accept && q.accept.length ? [q.answer].concat(q.accept).join(' OR ') : q.answer;
+  }
+
+  function verdict(q, a) {
+    if (!a.submitted) { return 'none'; }
+    if (a.skipped) { return 'skip'; }
+    if (q.type === 'free') { return 'pending'; }
+    return a.correct ? 'ok' : 'bad';
+  }
+
+  function defaultFlag(a) {
+    return (a.correct === true && !a.guessed && !a.hint_used) ? 'drop' : 'keep';
+  }
+
+  function flagOf(a) { return a.flag || defaultFlag(a); }
+
+  function canSubmit(q, a) {
+    if (a.submitted) { return false; }
+    if (q.type === 'mcq') { return a.user_answer !== null && a.user_answer !== undefined; }
+    return typeof a.user_answer === 'string' && a.user_answer.trim() !== '';
+  }
+
+  function submit(q, a) {
+    if (!canSubmit(q, a)) { return; }
+    if (q.type === 'mcq') {
+      a.correct = a.user_answer === q.answer;
+    } else {
+      a.user_answer = a.user_answer.trim();
+      a.correct = null;
+    }
+    a.skipped = false;
+    a.submitted = true;
+    save();
+    render();
+  }
+
+  function skip(q, a) {
+    if (a.submitted) { return; }
+    a.skipped = true;
+    a.user_answer = null;
+    a.submitted = true;
+    a.correct = q.type === 'mcq' ? false : null;
+    save();
+    render();
+  }
+
+  function finishNow() {
+    Q.forEach(function (q) {
+      var a = state.answers[q.id];
+      if (!a.submitted) {
+        a.skipped = true;
+        a.user_answer = null;
+        a.submitted = true;
+        a.correct = q.type === 'mcq' ? false : null;
+      }
+    });
+    state.view = 'results';
+    save();
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function go(i) {
+    state.index = Math.max(0, Math.min(N - 1, i));
+    state.view = 'quiz';
+    save();
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function showResults() {
+    state.view = 'results';
+    save();
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function renderQuiz() {
+    var q = Q[state.index];
+    var a = state.answers[q.id];
+    var v = verdict(q, a);
+    var parts = [];
+    var submitBtn = null;
+
+    parts.push(h('div', { class: 'label', text: 'QUESTION ' + (state.index + 1) + ' OF ' + N }));
+    parts.push(h('h1', { class: 'prompt', text: q.prompt }));
+
+    if (q.type === 'mcq') {
+      parts.push(h('div', { class: 'options' }, q.options.map(function (opt) {
+        return h('button', {
+          type: 'button',
+          class: 'option' + (a.user_answer === opt ? ' selected' : ''),
+          disabled: a.submitted,
+          onclick: function () { a.user_answer = opt; save(); render(); }
+        }, [opt]);
+      })));
+    } else {
+      var input = h('input', {
+        class: 'free-input',
+        type: 'text',
+        placeholder: 'Type your answer',
+        autocomplete: 'off',
+        value: a.user_answer || '',
+        disabled: a.submitted,
+        oninput: function (e) { a.user_answer = e.target.value; save(); if (submitBtn) { submitBtn.disabled = !canSubmit(q, a); } },
+        onkeydown: function (e) { if (e.key === 'Enter') { submit(q, a); } }
+      });
+      parts.push(h('div', { class: 'free' }, [
+        input,
+        h('button', { type: 'button', class: 'btn btn-outline btn-small', text: 'SHOW HINT', disabled: a.hint_used, onclick: function () { a.hint_used = true; save(); render(); } })
+      ]));
+      if (a.hint_used) {
+        parts.push(h('div', { class: 'hint' }, [h('span', { class: 'label', text: 'HINT ' }), q.hint]));
+      }
+    }
+
+    var guessBtn = h('button', {
+      type: 'button',
+      class: 'btn btn-toggle' + (a.guessed ? ' on' : ''),
+      text: 'I GUESSED',
+      'aria-pressed': String(!!a.guessed),
+      disabled: a.submitted,
+      onclick: function () { a.guessed = !a.guessed; save(); render(); }
+    });
+
+    if (!a.submitted) {
+      submitBtn = h('button', { type: 'button', class: 'btn btn-green', text: 'SUBMIT', disabled: !canSubmit(q, a), onclick: function () { submit(q, a); } });
+      parts.push(h('div', { class: 'actions' }, [
+        submitBtn,
+        guessBtn,
+        h('button', { type: 'button', class: 'btn btn-yellow', text: 'SKIP →', onclick: function () { skip(q, a); } })
+      ]));
+    } else {
+      parts.push(h('div', { class: 'actions' }, [guessBtn]));
+      parts.push(h('div', { class: 'band ' + v }, [
+        h('div', { class: 'band-title', text: BAND[v] }),
+        h('div', {}, [h('strong', { text: 'Correct answer: ' }), correctText(q)]),
+        h('div', { class: 'explanation', text: q.explanation }),
+        h('div', { class: 'meta' }, [
+          h('span', { class: 'label', text: 'SOURCE ' }),
+          q.source_ref && q.source_ref.url
+            ? h('a', { href: q.source_ref.url, target: '_blank', rel: 'noopener', text: q.source_ref.label })
+            : (q.source_ref ? q.source_ref.label : ''),
+          a.guessed ? h('span', { class: 'tag', text: 'GUESSED' }) : null,
+          a.hint_used ? h('span', { class: 'tag', text: 'HINT USED' }) : null
+        ])
+      ]));
+    }
+
+    var isLast = state.index === N - 1;
+    parts.push(h('div', { class: 'nav' }, [
+      h('button', { type: 'button', class: 'btn btn-outline', text: '← PREVIOUS', disabled: state.index === 0, onclick: function () { go(state.index - 1); } }),
+      h('button', { type: 'button', class: 'btn btn-blue', text: isLast ? 'RESULTS →' : 'NEXT QUESTION →', onclick: function () { if (isLast) { showResults(); } else { go(state.index + 1); } } }),
+      h('button', { type: 'button', class: 'btn-link', text: 'FINISH NOW', onclick: finishNow })
+    ]));
+
+    app.replaceChildren.apply(app, parts);
+    if (q.type === 'free' && !a.submitted) {
+      var field = app.querySelector('.free-input');
+      if (field) { field.focus(); }
+    }
+  }
+
+  function buildBody() {
+    return {
+      slug: data.slug,
+      submitted_at: isoLocal(new Date()),
+      answers: Q.map(function (q) {
+        var a = state.answers[q.id];
+        return {
+          id: q.id,
+          user_answer: a.skipped ? null : a.user_answer,
+          skipped: !!a.skipped,
+          guessed: !!a.guessed,
+          hint_used: !!a.hint_used,
+          correct: q.type === 'mcq' ? a.correct === true : null,
+          grader_note: null,
+          flag: flagOf(a)
+        };
+      })
+    };
+  }
+
+  function sendResults(button, status) {
+    button.disabled = true;
+    status.className = 'status';
+    status.textContent = 'Sending…';
+    fetch(POST_PATH, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildBody()) })
+      .then(function (r) {
+        if (r.status === 400) {
+          return r.json().then(function (j) { throw new Error('Rejected: ' + (j && j.error ? j.error : 'invalid body')); });
+        }
+        if (!r.ok) { throw new Error('closed'); }
+        state.sent = true;
+        save();
+        status.textContent = 'Results saved. Back to the terminal.';
+      })
+      .catch(function (err) {
+        button.disabled = false;
+        status.className = 'status err';
+        status.textContent = err && err.message && err.message.indexOf('Rejected') === 0
+          ? err.message
+          : 'Server closed. Run /quiz-me --resume ' + data.slug;
+      });
+  }
+
+  function renderResults() {
+    var mcq = Q.filter(function (q) { return q.type === 'mcq'; });
+    var mcqCorrect = mcq.filter(function (q) { return state.answers[q.id].correct === true; }).length;
+    var skipped = Q.filter(function (q) { return state.answers[q.id].skipped; }).length;
+    var pending = Q.filter(function (q) { var a = state.answers[q.id]; return q.type === 'free' && a.submitted && !a.skipped; }).length;
+    var unanswered = Q.filter(function (q) { return !state.answers[q.id].submitted; }).length;
+    var pct = mcq.length ? Math.round(100 * mcqCorrect / mcq.length) : 0;
+    var kept = Q.filter(function (q) { return flagOf(state.answers[q.id]) === 'keep'; }).length;
+    var parts = [];
+
+    parts.push(h('h1', { text: 'Quiz Results' }));
+    parts.push(h('div', { class: 'score-box' }, [
+      h('div', { class: 'label', text: 'YOUR SCORE' }),
+      h('div', { class: 'score', text: mcqCorrect + ' / ' + mcq.length }),
+      h('div', { class: 'score-sub', text: pct + '% · ' + skipped + ' skipped' }),
+      h('div', { class: 'score-sub', text: pending + ' free answers pending review' })
+    ]));
+
+    parts.push(h('div', { class: 'label section', text: 'QUESTION BREAKDOWN' }));
+    var selectAll = h('input', {
+      type: 'checkbox',
+      id: 'select-all',
+      checked: kept === N,
+      onchange: function (e) {
+        var flag = e.target.checked ? 'keep' : 'drop';
+        Q.forEach(function (q) { state.answers[q.id].flag = flag; });
+        save();
+        render();
+      }
+    });
+    parts.push(h('div', { class: 'select-row' }, [
+      h('label', { for: 'select-all' }, [selectAll, h('span', { class: 'label', text: 'SELECT ALL' })]),
+      h('span', { class: 'label plain', text: kept + ' of ' + N + ' selected' })
+    ]));
+    parts.push(h('div', { class: 'legend', text: 'Checked = ⭐ keep as a card. Unchecked = drop.' }));
+
+    Q.forEach(function (q, i) {
+      var a = state.answers[q.id];
+      var v = verdict(q, a);
+      var box = h('input', {
+        type: 'checkbox',
+        class: 'keep',
+        title: 'Keep as a card',
+        'aria-label': 'Keep question ' + (i + 1),
+        checked: flagOf(a) === 'keep',
+        onchange: function (e) { a.flag = e.target.checked ? 'keep' : 'drop'; save(); render(); }
+      });
+      var yourAnswer = a.skipped ? 'Skipped' : (a.submitted ? String(a.user_answer) : 'Not answered');
+      parts.push(h('div', { class: 'row' }, [
+        box,
+        h('div', { class: 'row-body ' + v }, [
+          h('div', { class: 'row-head' }, [
+            h('span', { class: 'qname', text: 'Question ' + (i + 1) }),
+            h('span', { class: 'badge', text: BADGE[v] }),
+            a.guessed ? h('span', { class: 'tag', text: 'GUESSED' }) : null,
+            a.hint_used ? h('span', { class: 'tag', text: 'HINT USED' }) : null
+          ]),
+          h('div', { text: q.prompt }),
+          h('div', {}, ['Your answer: ' + yourAnswer]),
+          h('div', {}, ['Correct answer: ' + correctText(q)])
+        ])
+      ]));
+    });
+
+    var status = h('div', { class: 'status', text: state.sent ? 'Results saved. Back to the terminal.' : (unanswered ? unanswered + ' unanswered. FINISH NOW marks them skipped.' : '') });
+    var submitBtn = h('button', { type: 'button', class: 'btn btn-green', text: 'SUBMIT', disabled: unanswered > 0, onclick: function () { sendResults(submitBtn, status); } });
+    var actions = [];
+    if (unanswered > 0) {
+      actions.push(h('button', { type: 'button', class: 'btn btn-yellow', text: 'FINISH NOW', onclick: finishNow }));
+    }
+    actions.push(submitBtn);
+    parts.push(h('div', { class: 'actions' }, actions));
+    parts.push(status);
+
+    app.replaceChildren.apply(app, parts);
+  }
+
+  function render() {
+    if (state.view === 'results') { renderResults(); } else { renderQuiz(); }
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
