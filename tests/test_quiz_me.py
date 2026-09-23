@@ -576,6 +576,8 @@ def test_c12_scope_question_step():
     assert "ask exactly one question with AskUserQuestion" in step2
     assert "Put every outline item in the question text as `<id> <title>`, one per line." in step2
     assert "Options: `all` first, marked recommended" in step2
+    assert "- `all`: `scope` stays `\"all\"`." in step2
+    assert "`scope` is the list it prints, for example `[\"s1\", \"s3\"]`." in step2
     assert "When `ask_scope` is `false`, ask nothing." in step2
 
 
@@ -629,15 +631,24 @@ def test_c15_single_file_verbatim(tmp_path):
 @browser
 def test_c16_no_other_request(chrome, tmp_path):
     folder = page_study(tmp_path)
-    with serving(folder) as server, browser_page(chrome) as page:
-        seen: list[str] = []
-        page.on("request", lambda request: seen.append(request.url))
-        page.goto(server.url)
-        answer_mcq(page, "2")
-        btn(page, "NEXT QUESTION →").click()
-        btn(page, "SKIP →").click()
-        page.get_by_text("QUESTION 2 OF 8", exact=True).wait_for()
-        assert seen == [server.url], seen
+    with serving(folder) as server:
+        with browser_page(chrome) as page:
+            seen: list[str] = []
+            page.on("request", lambda request: seen.append(request.url))
+            page.goto(server.url)
+            play_scenario(page)
+            assert seen == [server.url], seen
+        with browser_page(chrome) as page:
+            seen = []
+            page.on("request", lambda request: seen.append(f"{request.method} {request.url}"))
+            page.goto(server.url)
+            answer_mcq(page, "2")
+            btn(page, "FINISH NOW").click()
+            page.get_by_role("heading", name="Quiz Results").wait_for()
+            assert seen == [f"GET {server.url}"], seen
+            submit_results(page)
+            assert server.proc.wait(timeout=15) == 0
+            assert seen == [f"GET {server.url}", f"POST {server.base}/results"], seen
 
 
 def test_c17_missing_or_broken_questions(tmp_path):
@@ -797,6 +808,12 @@ def test_c23_results_view(chrome, tmp_path):
             text = row.text_content()
             assert f"Your answer: {SCENARIO_ANSWER[q['id']]}" in text, text
             assert f"Correct answer: {correct_text(q)}" in text, text
+    with serving(folder) as server, browser_page(chrome) as page:
+        page.goto(server.url)
+        answer_mcq(page, "2")
+        btn(page, "FINISH NOW").click()
+        for label in ("1 / 6", "17% · 7 skipped", "0 free answers pending review"):
+            assert page.get_by_text(label, exact=True).is_visible(), label
 
 
 @browser
@@ -1101,6 +1118,12 @@ def test_c39_same_slug_first_post_wins(tmp_path):
     assert read_json(folder / "results.json") == first_body
 
 
+def test_c57_serve_step_timeout_and_background():
+    step5 = section(SKILL_MD, "### Step 5")
+    assert "${CLAUDE_SKILL_DIR}/scripts/serve_and_wait.py --dir <folder> --page quiz.html --post /results --out results.json --timeout 7200\n" in step5
+    assert "Use the Bash tool with `run_in_background: true`." in step5
+
+
 def test_c40_server_copies_identical():
     assert filecmp.cmp(SERVE, ANKI_SERVE, shallow=False)
 
@@ -1134,6 +1157,12 @@ def test_c41_grades_written(tmp_path):
     for qid in ("q1", "q2", "q4", "q5", "q7", "q8"):
         assert after[qid] == before[qid], qid
     assert out.splitlines()[0] == "Score: 5 / 8"
+    wrong = graded_study(tmp_path / "wrong")
+    grade = json.dumps([{"id": "q3", "correct": False, "grader_note": "Pretraining is not fine-tuning."}])
+    out = ok(run(REPORT, str(wrong), "--grades", "-", stdin=grade))
+    q3 = next(a for a in read_json(wrong / "results.json")["answers"] if a["id"] == "q3")
+    assert (q3["correct"], q3["grader_note"]) == (False, "Pretraining is not fine-tuning.")
+    assert out.splitlines()[0] == "Score: 4 / 8"
 
 
 def test_c42_gap_list(tmp_path):
@@ -1190,6 +1219,8 @@ def test_c46_skill_frontmatter():
     assert re.match(r"^[a-z-]+:", raw_lines[at + 1]), "description must fit on one line"
     for phrase in ("quiz me", "test me on this", "check what I remember"):
         assert phrase in description, phrase
+    assert data.get("disable-model-invocation", False) is not True
+    assert data.get("user-invocable", True) is not False
 
 
 def test_c47_validate_skill():
