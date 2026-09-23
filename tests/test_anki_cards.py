@@ -301,6 +301,8 @@ class MockAnki:
         self.can_add = None
         self.add_ids = None
         self.next_id = 1726500000001
+        self.version = 6
+        self.permission = {"permission": "granted", "requireApikey": False, "version": 6}
 
     def answer(self, body: dict) -> dict:
         self.requests.append(body)
@@ -309,9 +311,9 @@ class MockAnki:
         if action in self.errors:
             return {"result": None, "error": self.errors[action]}
         if action == "version":
-            result = 6
+            result = self.version
         elif action == "requestPermission":
-            result = {"permission": "granted", "requireApikey": False, "version": 6}
+            result = self.permission
         elif action == "deckNames":
             result = list(self.decks)
         elif action == "createDeck":
@@ -474,6 +476,8 @@ def approval_flow(chrome, root: Path, *, typed: str | None = None, select: str |
 
 EDITED_FRONT = "Edited: the stages are {{c1::pretraining}} then {{c2::fine-tuning}}"
 EDITED_BACK = "Edited back of c3."
+EDITED_SOURCE = "12:35 — https://youtu.be/zjkBMFhNj_g?t=755"
+CARD_KEYS = {"id", "question_id", "type", "front", "back", "source", "tags"}
 
 
 @pytest.fixture(scope="module")
@@ -482,7 +486,7 @@ def typed_flow(chrome, tmp_path_factory):
         chrome,
         tmp_path_factory.mktemp("typed"),
         typed="Learn::Typed",
-        edits={"c2": {"front": EDITED_FRONT}, "c3": {"back": EDITED_BACK}},
+        edits={"c2": {"front": EDITED_FRONT, "source": EDITED_SOURCE}, "c3": {"back": EDITED_BACK}},
         drop=("c4",),
     )
 
@@ -730,10 +734,10 @@ def test_c13_post_body(typed_flow):
     assert set(body) == {"deck", "cards"}
     assert [c["id"] for c in body["cards"]] == ["c2", "c3"]
     drafted = {c["id"]: c for c in typed_flow.draft["cards"]}
-    expected = {"c2": dict(drafted["c2"], front=EDITED_FRONT), "c3": dict(drafted["c3"], back=EDITED_BACK)}
+    expected = {"c2": dict(drafted["c2"], front=EDITED_FRONT, source=EDITED_SOURCE), "c3": dict(drafted["c3"], back=EDITED_BACK)}
     for posted in body["cards"]:
-        for key in ("id", "question_id", "type", "front", "back", "source", "tags"):
-            assert posted[key] == expected[posted["id"]][key], (posted["id"], key)
+        assert set(posted) == CARD_KEYS, posted
+        assert posted == expected[posted["id"]], posted["id"]
 
 
 @browser
@@ -799,6 +803,33 @@ def test_c19_resume(tmp_path):
     assert "--page approve.html" in step5
 
 
+def test_c44_results_written_as_posted(tmp_path):
+    folder = make_study(tmp_path)
+    (folder / "quiz.html").write_text("<!DOCTYPE html><title>quiz</title>", encoding="utf-8")
+    write_json(folder / "results.json", {"slug": SLUG, "submitted_at": "2026-09-01T10:00:00-03:00", "answers": [], "older": True})
+    posted = {
+        "slug": SLUG,
+        "submitted_at": "2026-09-23T10:00:00-03:00",
+        "answers": [{"id": q["id"], "user_answer": None, "skipped": True, "correct": False, "flag": "keep"} for q in QUESTIONS],
+    }
+    proc = subprocess.Popen(
+        [sys.executable, str(QUIZ_SERVE), "--dir", str(folder), "--page", "quiz.html", "--post", "/results", "--out", "results.json", "--timeout", "30", "--no-browser"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    try:
+        base = proc.stdout.readline().strip().rsplit("/", 1)[0]
+        status, _ = post_json(base + "/results", posted)
+        assert status == 200
+        assert proc.wait(timeout=10) == 0
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=10)
+    assert read_json(folder / "results.json") == posted
+
+
 # --- S3: write to Anki ----------------------------------------------------------
 
 
@@ -851,6 +882,33 @@ def test_c22_ensure_running_down(tmp_path):
     assert f"/anki-cards --retry {SLUG}" in proc.stdout.splitlines()
     assert log.read_text().split() == ["-a", "Anki"]
     assert (folder / "cards.json").read_bytes() == before
+
+
+def test_c45_ensure_running_old_version(tmp_path):
+    env, log = fake_open_bin(tmp_path)
+    with MockAnki() as mock:
+        mock.version = 5
+        proc = run_anki("ensure-running", "--slug", SLUG, "--wait", "2", url=mock.url, env=env)
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+    assert log.read_text().split() == ["-a", "Anki"]
+    assert mock.actions().count("version") >= 2
+    assert "2055492159" in proc.stdout
+    assert f"/anki-cards --retry {SLUG}" in proc.stdout.splitlines()
+
+
+def test_c46_ensure_running_key_required(tmp_path):
+    env, log = fake_open_bin(tmp_path)
+    with MockAnki() as mock:
+        mock.errors["version"] = "valid api key must be provided"
+        mock.permission = {"permission": "granted", "requireApikey": True, "version": 6}
+        started = time.monotonic()
+        proc = run_anki("ensure-running", "--slug", SLUG, url=mock.url, env=env)
+        elapsed = time.monotonic() - started
+    assert proc.returncode == 1, (proc.stdout, proc.stderr)
+    assert elapsed < 2, elapsed
+    assert not log.exists(), log.read_text()
+    assert "ANKICONNECT_API_KEY" in proc.stdout
+    assert f"/anki-cards --retry {SLUG}" in proc.stdout
 
 
 @pytest.mark.parametrize("present", [[], ["Learn Basic"], ["Learn Cloze"]], ids=["none", "basic-only", "cloze-only"])
