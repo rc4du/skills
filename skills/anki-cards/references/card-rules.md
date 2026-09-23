@@ -11,7 +11,7 @@ Read before writing `cards.draft.json`. The input is the `keep` list printed by 
 ## One fact per card
 
 - The card asks for one thing: a definition, a number, a name, a cause, a step. If the back needs "and", it is two facts; keep the important one.
-- The front must be answerable without the quiz: name the subject, the context and the constraint. "What does it use?" is unanswerable; "What does uv use to resolve a package version when no lock file exists?" is.
+- The front is unambiguous and answerable without the quiz: name the subject, the context and the constraint. "What does it use?" is unanswerable; "What does uv use to resolve a package version when no lock file exists?" is.
 - Never a yes/no question. Rewrite "Is X true?" into "What/Which/How/Why".
 - The back is the answer, short. No restatement of the question. One sentence of context is fine when it makes the answer memorable.
 - Do not copy the mcq distractors onto the card. The wrong options exist only in the quiz.

@@ -279,7 +279,7 @@ def cmd_add(args) -> None:
     try:
         request("sync", timeout=120.0)
     except (AnkiDown, AnkiError) as exc:
-        print(f"sync failed (cards are in Anki, sync by hand): {exc}")
+        print(f"sync failed (cards are in Anki, sync by hand): {' '.join(str(exc).split())}")
     print(f"added {added} · skipped {skipped} (already in Anki) · rejected {rejected} (duplicate in deck) · failed {failed}")
 
 
