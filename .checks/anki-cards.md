@@ -8,11 +8,12 @@ Sources:
 - `.tasks/quiz-me.md` criterion 21 - the yes/no question criterion 15 hangs on
 - installed AnkiConnect, `~/Library/Application Support/Anki2/addons21/2055492159` (`mod` 1762717231), read 2026-09-23: `addNotes` is all-or-nothing - any failed note rolls the batch back with `deleteNotes` and the call answers an error, never a `null` per note; `canAddNotes` answers one boolean per note; a request without an `Origin` header is `allowed`, so `requestPermission` answers `granted` with no dialog; every action but `requestPermission` compares `key` with the configured `apiKey` (`null` here), so a `key` sent when none is configured is refused; `canAddNotesWithErrorDetail` exists in this version
 - spike, 2026-09-16 (memory of that session) - `requestPermission` from `anki.py` answered `granted` with no dialog and no key; `Learn Basic` and `Learn Cloze` were created in Carlos's collection and two notes tagged `src::learn-flow-spike` were added through `anki.py`; `sync` answers `auth not configured`
+- conversation, 2026-09-23 - the spike notes had been deleted from the collection, so C43 as first written (read the spike notes back) went red; Carlos chose a live proof that adds one note through `anki.py` to a throwaway deck and deletes it and the deck again
 
 ## Out of scope
 
 - The card text Claude writes - its wording, one-fact discipline and language are LLM output inside a session. The proofs cover what makes it checkable: the inputs `prepare.py` prints, the `build_approval.py` gate every draft must pass before a page exists, and the instructions in `SKILL.md` and `card-rules.md`. A draft's actual language is left to a manual run
-- Writing to Carlos's real collection from a test - every write proof runs against a mock AnkiConnect on `ANKICONNECT_URL`; C43 only reads the real one
+- Writing to Carlos's real collection from a test - every write proof runs against a mock AnkiConnect on `ANKICONNECT_URL`; C43 alone writes one untagged note into a deck `learn-flow-test` it creates, refuses to run when that deck already exists, and deletes the note and the deck before it ends, with no `sync`
 - `canAddNotesWithErrorDetail` to split `rejected` by cause - criterion 11 names `canAddNotes`; the installed add-on has the richer call, surfaced here rather than built
 - `anki-cards --stats`, editing or browsing existing notes, a `.txt` fallback, reusing an existing note type, cross-deck duplicates, non-macOS "open Anki" - task Out of scope
 
@@ -28,7 +29,7 @@ Touches `skills/anki-cards/` (`assets/approve-template.html`, `scripts/build_app
 
 ## Checks
 
-Proof runner: `tests/test_anki_cards.py` is a PEP 723 script that runs pytest on itself, so every proof is `uv run --script tests/test_anki_cards.py -k <test>`; nothing is installed globally. Scripts run as `sys.executable <script>` subprocesses against a study folder in `tmp_path`. Proofs marked *browser* drive the system Google Chrome headless through Playwright. The proof marked *anki* talks to the real AnkiConnect on `127.0.0.1:8765` read-only and opens Anki through `anki.py ensure-running` when it is closed.
+Proof runner: `tests/test_anki_cards.py` is a PEP 723 script that runs pytest on itself, so every proof is `uv run --script tests/test_anki_cards.py -k <test>`; nothing is installed globally. Scripts run as `sys.executable <script>` subprocesses against a study folder in `tmp_path`. Proofs marked *browser* drive the system Google Chrome headless through Playwright. The proof marked *anki* talks to the real AnkiConnect on `127.0.0.1:8765`, opens Anki through `anki.py ensure-running` when it is closed, and leaves the collection as it found it.
 
 ### S1 - Draft from the triage (crit. 1-3) · 5 files · 30 KB · ~7k
 
@@ -166,7 +167,7 @@ Proof: `uv run --script tests/test_anki_cards.py -k test_c41_note_types_referenc
 **C42** (crit. 17) - The README states the first contact: granted without a dialog and without an API key, and `ANKICONNECT_API_KEY` for an `apiKey` set in the add-on
 Proof: `uv run --script tests/test_anki_cards.py -k test_c42_readme_first_contact`
 
-**C43** (crit. 17, Unresolved 6, 7) - On this machine, `anki.py ensure-running` exits 0 against the real AnkiConnect, `requestPermission` answers `permission: "granted"` with `requireApikey: false`, and notes tagged `src::learn-flow-spike` of type `Learn Basic` or `Learn Cloze` exist - the spike's `addNotes` from `anki.py` succeeded
+**C43** (crit. 17, Unresolved 6, 7) - On this machine, `anki.py ensure-running` exits 0 against the real AnkiConnect, `requestPermission` answers `permission: "granted"` with `requireApikey: false`, and an `addNotes` sent through `anki.py`'s client with a `note_for` `Learn Basic` note answers one integer note id whose note is a `Learn Basic` in deck `learn-flow-test`; the note and the deck are deleted afterwards (renegotiated 2026-09-23, see Sources)
 Proof: `uv run --script tests/test_anki_cards.py -k test_c43_first_contact_live` *(anki)*
 
 ## Swept
