@@ -9,6 +9,7 @@ Sources:
 - installed AnkiConnect, `~/Library/Application Support/Anki2/addons21/2055492159` (`mod` 1762717231), read 2026-09-23: `addNotes` is all-or-nothing - any failed note rolls the batch back with `deleteNotes` and the call answers an error, never a `null` per note; `canAddNotes` answers one boolean per note; a request without an `Origin` header is `allowed`, so `requestPermission` answers `granted` with no dialog; every action but `requestPermission` compares `key` with the configured `apiKey` (`null` here), so a `key` sent when none is configured is refused; `canAddNotesWithErrorDetail` exists in this version
 - spike, 2026-09-16 (memory of that session) - `requestPermission` from `anki.py` answered `granted` with no dialog and no key; `Learn Basic` and `Learn Cloze` were created in Carlos's collection and two notes tagged `src::learn-flow-spike` were added through `anki.py`; `sync` answers `auth not configured`
 - conversation, 2026-09-23 - the spike notes had been deleted from the collection, so C43 as first written (read the spike notes back) went red; Carlos chose a live proof that adds one note through `anki.py` to a throwaway deck and deletes it and the deck again
+- conversation, 2026-09-23, after round 1 - criterion 9 amended by Carlos to close the Verifier's gap on a `version` answer other than `6`: `version` answering `6` is up; answering another number counts as no answer (open, poll, install-or-update steps); answering an AnkiConnect error counts as up, so `requestPermission` reports the refusal at once instead of 30 s of polling and an install hint for an add-on that is installed. Checks C44-C46 were added in round 2 and keep their numbers inside their slices so round-1 citations stay valid
 
 ## Out of scope
 
@@ -25,7 +26,7 @@ Touches `skills/anki-cards/` (`assets/approve-template.html`, `scripts/build_app
 | --- | --- | --- |
 | The shared server merges on `/approve` | the page POSTs `{"deck": "<name>", "cards": [<kept cards>]}`; `serve_and_wait.py` reads `<dir>/cards.json` at POST time, answers `400` when a posted `id` is already there or repeats in the body, otherwise writes `{slug, deck: <posted>, cards: <existing cards unchanged> + <posted cards with "approved": true>}`; `/results` keeps its verbatim write. Forced by criterion 6 (body shape, merge "on the server") and Unresolved 5 (the first valid POST wins); the first endpoint-specific write in a script both skills share | the baseline: the page embeds `cards.json` at build time and POSTs existing + kept, written verbatim - a `--resume` after a `--retry` writes the stale copy back and loses the `note_id`s the retry recorded, and of two servers the *last* POST wins |
 
-- Nothing else in this change is hard to reverse: the one-line `sync failed` message, the draft signature in the page's saved state, and the "unambiguous" wording in `card-rules.md` are rewritten by the next edit
+- Nothing else in this change is hard to reverse: the `version` rule of `alive()` (C45, C46), the one-line `sync failed` message, the draft signature in the page's saved state, and the "unambiguous" wording in `card-rules.md` are rewritten by the next edit
 
 ## Checks
 
@@ -71,7 +72,7 @@ Proof: `uv run --script tests/test_anki_cards.py -k test_c11_card_rows` *(browse
 **C12** (crit. 5) - The page has exactly one button; it reads `Approve N cards` with N the number of kept cards, and N follows every keep/drop toggle
 Proof: `uv run --script tests/test_anki_cards.py -k test_c12_approve_button_live_count` *(browser)*
 
-**C13** (crit. 6, Unresolved 1) - Clicking the button POSTs to `/approve` a body with exactly the keys `deck` and `cards`, where `cards` are the kept cards in draft order carrying the edited text and a dropped card is absent
+**C13** (crit. 6, Unresolved 1) - Clicking the button POSTs to `/approve` a body with exactly the keys `deck` and `cards`, where `cards` are the kept cards in draft order carrying the edited `front`, `back` and `source`, each with exactly the keys `id`, `question_id`, `type`, `front`, `back`, `source`, `tags`, and a dropped card is absent
 Proof: `uv run --script tests/test_anki_cards.py -k test_c13_post_body` *(browser)*
 
 **C14** (crit. 6) - The posted `deck` is the typed name when the text field is filled, else the option selected in the dropdown
@@ -92,6 +93,9 @@ Proof: `uv run --script tests/test_anki_cards.py -k test_c18_shared_server`
 **C19** (crit. 8) - `prepare.py --resume <slug>` exits 0 with `mode: "resume"` and leaves `cards.draft.json` and `approve.html` byte-identical, and `SKILL.md` sends `mode: resume` to the serve step without drafting or building
 Proof: `uv run --script tests/test_anki_cards.py -k test_c19_resume`
 
+**C44** (Landing: `/results` keeps its write) - A valid POST to `/results` is answered `200`, the server exits 0, and `results.json` holds exactly the posted body, replacing an older `results.json` rather than merging with it
+Proof: `uv run --script tests/test_anki_cards.py -k test_c44_results_written_as_posted`
+
 ### S3 - Write to Anki (crit. 9-15, Unresolved 2, 8) · 4 files · 35 KB · ~9k
 
 **C20** (crit. 9) - With AnkiConnect answering `version` with `6`, `anki.py ensure-running` exits 0 within 2 s and never runs `open`
@@ -102,6 +106,12 @@ Proof: `uv run --script tests/test_anki_cards.py -k test_c21_ensure_running_poll
 
 **C22** (crit. 9, Unresolved 2) - AnkiConnect still down at the end of the wait: exit 1, stdout carries `2055492159`, the steps `Tools > Add-ons > Get Add-ons...` and the line `/anki-cards --retry <slug>`, and `cards.json` is byte-identical
 Proof: `uv run --script tests/test_anki_cards.py -k test_c22_ensure_running_down`
+
+**C45** (crit. 9 as amended) - With AnkiConnect answering `version` with `5`, `ensure-running` runs `open -a Anki`, probes `version` again during the wait, and exits 1 with `2055492159` and `/anki-cards --retry <slug>` on stdout
+Proof: `uv run --script tests/test_anki_cards.py -k test_c45_ensure_running_old_version`
+
+**C46** (crit. 9 as amended, crit. 13) - With AnkiConnect answering `version` with an error and `requestPermission` with `requireApikey: true`, and `ANKICONNECT_API_KEY` unset, `ensure-running` exits 1 within 2 s without running `open`, and stdout names `ANKICONNECT_API_KEY` and `/anki-cards --retry <slug>`
+Proof: `uv run --script tests/test_anki_cards.py -k test_c46_ensure_running_key_required`
 
 **C23** (crit. 10) - `ensure-models` reads `modelNames` and sends `createModel` only for the missing types, with params equal to the `note-types.md` payloads: `Learn Basic` with `inOrderFields: ["Front", "Back", "Source"]` and one template named `Card 1`, `Learn Cloze` with `isCloze: true` and `inOrderFields: ["Text", "Extra", "Source"]` (neither present, only one present)
 Proof: `uv run --script tests/test_anki_cards.py -k test_c23_ensure_models_creates_missing`
@@ -189,6 +199,8 @@ Written although the profile is `light`, because the sets are named in the sourc
 | Set (size) | Member -> proof | Unproven |
 | --- | --- | --- |
 | `anki.py` subcommands in the Surface table (4) | `decks` C8 · `ensure-running` C20, C21, C22 · `ensure-models` C23, C24 · `add` C25-C31 | - |
+| `version` answers, crit. 9 as amended (4) | `6` C20 · no answer C21, C22 · another number C45 · an AnkiConnect error C46 | - |
+| `serve_and_wait.py` endpoints (2) | `/approve` C15, C16 · `/results` C44 | - |
 | AnkiConnect actions in Decided "Anki integration" (9) | `version` C20, C21 · `requestPermission` C43 · `deckNames` C8 · `createDeck` C25 · `modelNames` C23 · `createModel` C23 · `canAddNotes` C25 · `addNotes` C26 · `sync` C28 | - |
 | card `type` (2) | `basic` C26 · `cloze` C26 | - |
 | `prepare.py` modes (3) | `draft` C1 · `resume` C19 · `retry` C33 | - |
@@ -197,7 +209,7 @@ Written although the profile is `light`, because the sets are named in the sourc
 | crit. 5 page elements (7) | deck select C10 · new-deck field C10 · row per card C11 · type badge C11 · front/back/source fields C11 · keep toggle C11 · button C12 | - |
 | Unresolved defaults (11) | 1 C13 · 2 C22 · 3 C35 · 4 C37 · 5 C16 · 6 C43 · 7 C43 · 8 C29 · 9 C10 · 10 C41 · 11 C17 | - |
 
-- Claims naming an exit code, a route or a response shape: C1, C3, C4, C8, C13, C15, C16, C19-C22, C27-C33, C35-C37 - every proof runs the script as a subprocess or drives the page against the real server; C21 alone is module-level (a fake clock counts the sleeps) and C22 is its boundary twin
+- Claims naming an exit code, a route or a response shape: C1, C3, C4, C8, C13, C15, C16, C19-C22, C27-C33, C35-C37, C44-C46 - every proof runs the script as a subprocess or drives the page against the real server; C21 alone is module-level (a fake clock counts the sleeps) and C22 is its boundary twin
 - No other check claims more than the single case its proof exercises
 
 ## Handoff
