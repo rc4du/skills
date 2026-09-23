@@ -89,7 +89,7 @@ Proof: `uv run --script tests/test_quiz_me.py -k test_c18_mcq_question_view` *(b
 **C19** (crit. 10) - On an open free question the page shows a text input and `SHOW HINT`; the hint text appears only after `SHOW HINT`, and neither `answer`, any `accept` entry nor the explanation is visible before SUBMIT
 Proof: `uv run --script tests/test_quiz_me.py -k test_c19_free_question_view` *(browser)*
 
-**C20** (crit. 10) - After SUBMIT on the right option the band reads `Correct!`, on a wrong option `Incorrect`, after SKIP `Skipped`, after SUBMIT on a free question `Pending review`; each band carries `Correct answer: <answer>` (free: `<answer> OR <accept 1> OR <accept 2>`) and the explanation, and `I GUESSED` is disabled in all four (4 cases)
+**C20** (crit. 10) - After SUBMIT on the right option the band reads `Correct!`, on a wrong option `Incorrect`, after SKIP `Skipped`, after SUBMIT on a free question `Pending review`; each band carries `Correct answer: <answer>` (free: `<answer> OR <accept 1> OR <accept 2>`) and the explanation, and `I GUESSED` is disabled in all of them (5 cases: SKIP on an mcq and on a free question)
 Proof: `uv run --script tests/test_quiz_me.py -k test_c20_answer_band` *(browser)*
 
 **C21** (crit. 10) - `NEXT QUESTION →` on questions 1-7 opens the next one, `← PREVIOUS` opens the one before and is disabled on question 1, and question 8's forward button reads `RESULTS →` and opens the results view
@@ -230,7 +230,7 @@ Written although the profile is `light`, because the sets are named in the sourc
 | `source_type` for `source_ref` (4) | youtube C4, C5 · web C4, C5 · pdf C4, C5 · markdown C4, C5 | - |
 | crit. 3 contract breaks (16) | all 16 parametrised in C5 | - |
 | section boundaries (7) | `s1` anchor · inside `s1` · `s3` anchor · inside `s3` accepted; `s2` anchor · inside `s2` · inside `s4` rejected - all in C14 | - |
-| answer band (4) | `Correct!` · `Incorrect` · `Skipped` · `Pending review` - all in C20 | - |
+| answer band (4) | `Correct!` · `Incorrect` · `Skipped` (mcq and free) · `Pending review` - all in C20 | - |
 | crit. 10 question-view controls (10) | counter · prompt · 4 options · `I GUESSED` · `SUBMIT` · `SKIP →` · `← PREVIOUS` · `NEXT QUESTION →` C18 · text input · `SHOW HINT` C19 | - |
 | crit. 11 recorded events (6) | option · typing · submit · skip · hint · guessed - all in C22 | - |
 | crit. 12 default flag (6) | wrong · skipped · guessed · hint used · free ungraded → keep; right and plain → drop - all in C24 | - |
