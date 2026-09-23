@@ -42,7 +42,7 @@ When this ships, `/quiz-me <slug>` turns a study folder (`content.md` + `meta.js
 15. When `serve_and_wait.py --dir <folder> --page quiz.html --post /results --out results.json --timeout 7200` runs, then it binds `127.0.0.1` on the first free port at or above 8000, prints `http://127.0.0.1:<port>/quiz.html` on stdout, opens that URL in the default browser, and serves only files under `<folder>`.
 16. When a POST to `/results` carries a JSON body whose `slug` equals the folder name and whose `answers` has exactly one entry per question id in `questions.json`, then the server writes the body to `results.json`, responds `200`, and exits `0`.
 17. If no valid POST arrives within 7,200 s, then the server exits `2`, and quiz-me prints `/quiz-me --resume <slug>`.
-18. When `/quiz-me --resume <slug>` runs, then `questions.json` and `quiz.html` are byte-identical to before, the server is started again, and the page opens with the answers stored in `localStorage`.
+18. When `/quiz-me --resume <slug>` runs, then `questions.json` and `quiz.html` are byte-identical to before, the server is started again, and the page opens with the answers stored in `localStorage`. Amended 2026-09-23 by Carlos during tlc-implement: `localStorage` belongs to the origin, so the answers come back when the new server binds the port the old one used, which criterion 15's first free port at or above 8000 gives whenever the ports below it are as they were; a resume that lands on another port starts from empty answers, accepted rather than built around.
 19. While two quizzes for different slugs run at once, each server holds its own port and each page writes its own `localStorage` key.
 
 ### Grading and report

@@ -6,6 +6,7 @@ Sources:
 - `.design/learning-flow.md` - **binding**: Journey steps 2-7, States "Short source / Long source", "Abandoned quiz", "Everything correct, nothing starred", "Re-quiz of the same source", Decisions "Feedback loop", "Question types", "Free grading", "Confidence", "Hint semantics", "Triage", "Quiz scope", "Abandoned quiz", "Re-quiz", "Language", "Skill invocation flags", and the literal `meta.json` / `questions.json` / `results.json` examples C48 compares against
 - `.design/learning-flow.md` → Shape → Reference UI - **binding for the interface**: question view (`QUESTION i OF N`, prompt as heading, four options full-width in a 2×2 grid, `SUBMIT`, `SKIP →`, the answer band, `← PREVIOUS` / `NEXT QUESTION →`) and results view (`Quiz Results`, `YOUR SCORE`, `QUESTION BREAKDOWN`, `SELECT ALL`, `<k> of <N> selected`, per-question checkbox, badge, `Your answer:`, `Correct answer:`); the added `I GUESSED`, `SHOW HINT`, pending count and `FINISH NOW`. Colours and type are approximate by the source's own words and are not checked
 - `docs/contracts.md` - the contracts file criterion 23 names; the `results.json` defaults it states for a free answer not yet graded match Unresolved 1
+- conversation, 2026-09-23, after round 1 - Carlos accepted the resume limit the Verifier raised as a divergence between criteria 15 and 18 and amended criterion 18 in `.tasks/quiz-me.md`: answers come back when the resumed server gets the old port; on another port they start empty. He kept the profile at `light` and asked for the round-1 test gaps to be closed
 - `.checks/ingest-source.md`, `.checks/anki-cards.md` - already proven: Step 0 (raw source → `ingest-source`, ingest-source C24), the yes → `anki-cards` invocation (anki-cards C34), `/results` written as posted (anki-cards C44) and the byte-identical server copy (anki-cards C18)
 
 ## Out of scope
@@ -13,7 +14,7 @@ Sources:
 - The question text Claude writes - its wording, one-fact discipline, distractor quality, the language of the prompts and the judgement behind each free-answer grade are LLM output inside a session. The proofs cover what makes them checkable: the numbers `preflight.py` prints, the `build_quiz.py` gate every `questions.json` must pass before a page exists, `report.py`'s refusal to report while a free answer lacks a grade, and the instructions in `SKILL.md` and `question-rules.md`. That the count written equals the `n` printed rests on `SKILL.md` alone: `build_quiz.py` takes `<folder>` only (Observable table) and cannot know `--n`
 - Raw sources and the yes → `/anki-cards` hand-off - proven by the ingest-source and anki-cards checklists (Sources)
 - `RETAKE QUIZ`, `NEW QUIZ`, `CSV`, `LLM REVIEW`, `ANKI CARDS`, the file picker, colours, fonts and spacing - task Out of scope; Reference UI values are approximate
-- A resumed quiz on a different port - `localStorage` belongs to the origin, so `--resume` restores the answers only when the new server gets the same port as the old one; criterion 15 fixes "first free port at or above 8000", so this holds whenever the ports below it are as they were. Surfaced here, not built
+- A resumed quiz on a different port - `localStorage` belongs to the origin, so `--resume` restores the answers only when the new server gets the same port as the old one; criterion 15 fixes "first free port at or above 8000", so this holds whenever the ports below it are as they were. Accepted by Carlos 2026-09-23 as criterion 18 amended (Sources)
 
 ## Landing
 
@@ -34,7 +35,7 @@ Proof: `uv run --script tests/test_quiz_me.py -k test_c01_default_count`
 **C2** (crit. 2, 3) - With `words` 1,499, `preflight.py` prints `n: 8`, `mcq: 6`, `free: 2`; with `--n 20` it prints `n: 20`, `mcq: 14`, `free: 6` for both 1,499 and 9,800 words
 Proof: `uv run --script tests/test_quiz_me.py -k test_c02_short_count_and_n_flag`
 
-**C3** (crit. 1, 3) - `SKILL.md` Step 3 writes `questions.json` with `slug` the folder name, `generated_at` from preflight, `scope`, `lang` = `quiz_lang`, and exactly `n` questions of which `mcq` are `mcq` and `free` are `free`, and tells Claude to use the counts as printed
+**C3** (crit. 1, 3) - `SKILL.md` Step 3 writes `questions.json` with `slug` the folder name, `generated_at` from preflight, `scope`, `lang` = `quiz_lang`, and exactly `n` questions of which `mcq` are `mcq` and `free` are `free`, and Step 1 tells Claude to use the counts as printed
 Proof: `uv run --script tests/test_quiz_me.py -k test_c03_generation_step`
 
 **C4** (crit. 3) - `build_quiz.py <folder>` exits 0 and prints the `quiz.html` path for a valid 8-question file in each source type: youtube with `source_ref.url` equal to the anchor's `https://youtu.be/<id>?t=<s>`, web with `url` equal to `meta.json.source`, pdf (`p.N`) and markdown (`§ <heading>`) with no `url` (4 cases)
@@ -63,7 +64,7 @@ Proof: `uv run --script tests/test_quiz_me.py -k test_c10_long_source_asks`
 **C11** (crit. 7) - `preflight.py` prints `ask_scope: false` and `scope: "all"` for `words` 6,000 with `duration_s` 1,800, and for `words` 1,499 with no `duration_s`
 Proof: `uv run --script tests/test_quiz_me.py -k test_c11_short_source_does_not_ask`
 
-**C12** (crit. 6) - `SKILL.md` Step 2 asks exactly one AskUserQuestion only when `ask_scope` is `true`, puts every outline item in it as `<id> <title>`, offers `all` first marked recommended, and asks nothing when `ask_scope` is `false`
+**C12** (crit. 6) - `SKILL.md` Step 2 asks exactly one AskUserQuestion only when `ask_scope` is `true`, puts every outline item in it as `<id> <title>`, offers `all` first marked recommended, keeps `scope` `"all"` on `all` and takes the list `preflight.py --sections <ids>` prints for typed ids, and asks nothing when `ask_scope` is `false`
 Proof: `uv run --script tests/test_quiz_me.py -k test_c12_scope_question_step`
 
 **C13** (crit. 8, Unresolved 5) - `preflight.py --sections 1,3` and `--sections s1,s3` both print `ask_scope: false`, `scope: ["s1", "s3"]` and, per chosen section, its line range and the anchor labels inside it; `--sections 9` exits 1 with one stderr line naming `9`
@@ -77,7 +78,7 @@ Proof: `uv run --script tests/test_quiz_me.py -k test_c14_labels_inside_sections
 **C15** (crit. 9) - `quiz.html` contains no `<script src`, `<link href`, `@import` or `url(`, and the text of `<script id="quiz-data" type="application/json">` equals `questions.json` character for character
 Proof: `uv run --script tests/test_quiz_me.py -k test_c15_single_file_verbatim`
 
-**C16** (crit. 9) - Served by `serve_and_wait.py` and opened in the browser, the page requests nothing but `quiz.html` until SUBMIT
+**C16** (crit. 9) - Served by `serve_and_wait.py` and opened in the browser, the page requests nothing but `quiz.html` through a whole quiz (options, free input, `SHOW HINT`, `I GUESSED`, SKIP, `RESULTS →`, `FINISH NOW`, the results view), and SUBMIT sends one POST to `/results`
 Proof: `uv run --script tests/test_quiz_me.py -k test_c16_no_other_request` *(browser)*
 
 **C17** (Unresolved 9) - `build_quiz.py` exits 1 with one stderr line and writes no `quiz.html` when `questions.json` is missing, and when it is not JSON
@@ -98,7 +99,7 @@ Proof: `uv run --script tests/test_quiz_me.py -k test_c21_navigation` *(browser)
 **C22** (crit. 11) - `localStorage["quiz:<slug>"]` changes after each of: choosing an option, typing a free answer, SUBMIT, SKIP, `SHOW HINT`, `I GUESSED`; after a reload the page shows the same question number and every recorded answer (chosen option, band, typed text, hint shown, guessed on)
 Proof: `uv run --script tests/test_quiz_me.py -k test_c22_local_storage_restore` *(browser)*
 
-**C23** (crit. 12) - For 8 questions (6 mcq: 4 right, 1 wrong, 1 skipped; 2 free answered), the results view shows `Quiz Results`, `YOUR SCORE`, `4 / 6`, `67% · 1 skipped`, `2 free answers pending review`, `QUESTION BREAKDOWN`, `SELECT ALL`, `5 of 8 selected`, and per question a checkbox, `Question i`, its badge (`CORRECT` / `INCORRECT` / `SKIPPED`, `PENDING` for free), `Your answer: <answer or Skipped>` and `Correct answer: <answer>`
+**C23** (crit. 12) - For 8 questions (6 mcq: 4 right, 1 wrong, 1 skipped; 2 free answered), the results view shows `Quiz Results`, `YOUR SCORE`, `4 / 6`, `67% · 1 skipped`, `2 free answers pending review`, `QUESTION BREAKDOWN`, `SELECT ALL`, `5 of 8 selected`, and per question a checkbox, `Question i`, its badge (`CORRECT` / `INCORRECT` / `SKIPPED`, `PENDING` for free), `Your answer: <answer or Skipped>` and `Correct answer: <answer>`; `<k> skipped` counts skipped free questions too (`17% · 7 skipped` after `FINISH NOW` with only question 1 answered)
 Proof: `uv run --script tests/test_quiz_me.py -k test_c23_results_view` *(browser)*
 
 **C24** (crit. 12, Unresolved 1) - The keep checkbox starts checked for a wrong mcq, a skipped mcq, a right mcq marked guessed, a free answer with the hint used and a free answer with neither (not yet graded), and unchecked for a right mcq with neither guess nor hint (6 cases)
@@ -130,7 +131,7 @@ Proof: `uv run --script tests/test_quiz_me.py -k test_c31_opens_browser`
 **C32** (crit. 15) - The server answers `200` for `quiz.html` and `404` for a file beside the folder requested as `/../<name>` and `/%2e%2e/<name>`, and for a sub-folder listing
 Proof: `uv run --script tests/test_quiz_me.py -k test_c32_serves_only_the_folder`
 
-**C33** (crit. 16) - A POST to `/results` whose `slug` is the folder name and whose `answers` hold one entry per question id is answered `200`, `results.json` holds exactly the posted body, and the server exits 0
+**C33** (crit. 16) - A POST to `/results` whose `slug` is the folder name and whose `answers` hold one entry per question id is answered `200`, `results.json` holds the posted body (equal as JSON; the server writes it re-indented), and the server exits 0
 Proof: `uv run --script tests/test_quiz_me.py -k test_c33_valid_post`
 
 **C34** (Unresolved 2) - Each of 7 invalid POSTs (not JSON, a JSON array, `slug` of another folder, `answers` not a list, one id missing, one id twice, one unknown id) is answered `400` with a non-empty `error`, leaves `results.json` absent, and the server keeps waiting: a valid POST afterwards is answered `200`
@@ -142,10 +143,10 @@ Proof: `uv run --script tests/test_quiz_me.py -k test_c35_timeout`
 **C36** (crit. 18) - `preflight.py --resume <slug>` prints `resume: true` and leaves `questions.json` and `quiz.html` byte-identical, exits 1 with `nothing to resume` when `quiz.html` is absent, and `SKILL.md` Step 1 jumps to Step 5 on `resume: true`
 Proof: `uv run --script tests/test_quiz_me.py -k test_c36_resume_regenerates_nothing`
 
-**C37** (crit. 18) - After the server exits and a new one serves the same folder on the same origin, the reopened page shows the question number and the answers recorded before
+**C37** (crit. 18 as amended) - After the server exits and a new one serves the same folder on the same origin, the reopened page shows the question number and the answers recorded before
 Proof: `uv run --script tests/test_quiz_me.py -k test_c37_resume_restores_answers` *(browser)*
 
-**C38** (crit. 19) - Two servers for two slugs at once hold different ports; each page writes `localStorage["quiz:<its slug>"]` and no key for the other slug, and each valid POST writes its own folder's `results.json`
+**C38** (crit. 19) - Two servers for two slugs at once hold different ports; each page's only `localStorage` key is `quiz:<its slug>`, and each valid POST writes its own folder's `results.json`
 Proof: `uv run --script tests/test_quiz_me.py -k test_c38_two_slugs_at_once` *(browser)*
 
 **C39** (Unresolved 6) - Two servers on one folder: a valid POST to the first is answered `200` and it exits 0; the second is still running, answers a valid POST `400`, leaves `results.json` byte-identical, and keeps waiting
@@ -154,9 +155,12 @@ Proof: `uv run --script tests/test_quiz_me.py -k test_c39_same_slug_first_post_w
 **C40** (Landing: shared server) - `skills/anki-cards/scripts/serve_and_wait.py` is byte-identical to `skills/quiz-me/scripts/serve_and_wait.py`
 Proof: `uv run --script tests/test_quiz_me.py -k test_c40_server_copies_identical`
 
+**C57** (crit. 15, 17; round-1 gap) - `SKILL.md` Step 5 runs `serve_and_wait.py --dir <folder> --page quiz.html --post /results --out results.json --timeout 7200` with `run_in_background: true`
+Proof: `uv run --script tests/test_quiz_me.py -k test_c57_serve_step_timeout_and_background`
+
 ### S5 - Grading and report (crit. 20-21) · 3 files · 22 KB · ~6k
 
-**C41** (crit. 20) - `report.py <folder> --grades -` with grades on stdin writes into `results.json` `correct` (`true|false`) and the given `grader_note` for every graded free answer, `correct: false` and `Skipped.` for a skipped free answer, leaves every mcq entry unchanged, and prints `Score: <correct> / <N>` as its first line
+**C41** (crit. 20) - `report.py <folder> --grades -` with grades on stdin writes into `results.json` `correct` (`true` and `false` both) and the given `grader_note` for every graded free answer, `correct: false` and `Skipped.` for a skipped free answer, leaves every mcq entry unchanged, and prints `Score: <correct> / <N>` as its first line
 Proof: `uv run --script tests/test_quiz_me.py -k test_c41_grades_written`
 
 **C42** (crit. 20) - After the score, `report.py` prints `Gap list (<k> keep):` and one line per `keep` answer in question order as `<id> <source_ref.label> — <prompt>`, and none for a `drop` answer
@@ -173,7 +177,7 @@ Proof: `uv run --script tests/test_quiz_me.py -k test_c45_offer_next_step`
 
 ### S6 - Skill files, contracts, install, README (crit. 22-25, Unresolved 4, 7) · 6 files · 62 KB · ~15k
 
-**C46** (crit. 22, Unresolved 4) - `skills/quiz-me/SKILL.md` frontmatter holds `name: quiz-me`, `argument-hint: "<url | file | slug> [--sections 1,3] [--n 15] [--lang xx] [--resume]"`, `allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/* *)`, `license: MIT`, `metadata.author`, `metadata.version: 1.0.0`, and a single-line `description` of at most 1,024 characters containing "quiz me", "test me on this" and "check what I remember"
+**C46** (crit. 22, Unresolved 4) - `skills/quiz-me/SKILL.md` frontmatter holds `name: quiz-me`, `argument-hint: "<url | file | slug> [--sections 1,3] [--n 15] [--lang xx] [--resume]"`, `allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/* *)`, `license: MIT`, `metadata.author`, `metadata.version: 1.0.0`, and a single-line `description` of at most 1,024 characters containing "quiz me", "test me on this" and "check what I remember", and neither `disable-model-invocation: true` nor `user-invocable: false` (Decision "Skill invocation flags")
 Proof: `uv run --script tests/test_quiz_me.py -k test_c46_skill_frontmatter`
 
 **C47** (crit. 22) - The `SKILL.md` body is at most 500 lines and `validate_skill.py skills/quiz-me` exits 0
@@ -237,7 +241,7 @@ Written although the profile is `light`, because the sets are named in the sourc
 | crit. 14 answer keys (8) | `id` · `user_answer` · `skipped` · `guessed` · `hint_used` · `correct` · `grader_note` · `flag` - all in C28 | - |
 | invalid POST bodies (7) | all 7 in C34 | - |
 | `install.sh` destination states (4) | absent → linked C50 · own link → unchanged C51 · foreign link → kept by uninstall C52 · real directory → untouched C53 | - |
-| scripts in the Surface table (5) | `preflight.py` C1, C2, C6, C7, C9-C11, C13, C36 · `build_quiz.py` C4, C5, C14, C15, C17 · `serve_and_wait.py` C30-C35, C39 · `report.py` C41-C43, C45 · `install.sh` C50-C53 | - |
+| scripts in the Surface table (5) | `preflight.py` C1, C2, C6, C7, C9-C11, C13, C36 · `build_quiz.py` C4, C5, C14, C15, C17 · `serve_and_wait.py` C30-C35, C39, C57 · `report.py` C41-C43, C45 · `install.sh` C50-C53 | - |
 | Unresolved defaults (9) | 1 C24 · 2 C34 · 3 C9 · 4 C46 · 5 C13 · 6 C39 · 7 C53 · 8 C29 · 9 C17 | - |
 
 - Claims naming an exit code, a route or a response shape: C1, C2, C4, C5, C9-C11, C13, C14, C17, C28-C36, C39, C41-C43, C50-C53 - every proof runs the script as a subprocess or drives the page against the real server
