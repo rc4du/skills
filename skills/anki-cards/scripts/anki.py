@@ -131,20 +131,19 @@ def request(action: str, params: dict | None = None, timeout: float = 10.0):
 
 def alive() -> bool:
     try:
-        request("version", timeout=2.0)
+        return request("version", timeout=2.0) == API_VERSION
     except AnkiDown:
         return False
     except AnkiError:
         return True  # answered with an error (for example a missing api key): the add-on is up
-    return True
 
 
 def install_steps(slug: str | None) -> str:
     retry = f"/anki-cards --retry {slug}" if slug else "/anki-cards --retry <slug>"
     return "\n".join(
         [
-            f"Anki did not answer on {URL} within {WAIT_SECONDS} s.",
-            f"Install the AnkiConnect add-on, code {ADDON_CODE}:",
+            f"AnkiConnect version {API_VERSION} did not answer on {URL} within {WAIT_SECONDS} s.",
+            f"Install or update the AnkiConnect add-on, code {ADDON_CODE}:",
             "  1. Open Anki, then Tools > Add-ons > Get Add-ons...",
             f"  2. Paste {ADDON_CODE} and press OK.",
             "  3. Restart Anki and leave it open on your profile.",
