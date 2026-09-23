@@ -168,7 +168,7 @@ def main() -> None:
     template = TEMPLATE.read_text(encoding="utf-8")
     if template.count(PLACEHOLDER) != 1:
         die(f"template must contain {PLACEHOLDER} exactly once")
-    html = template.replace(PLACEHOLDER, raw.strip(), 1)
+    html = template.replace(PLACEHOLDER, raw, 1)
     out = folder / "quiz.html"
     out.write_text(html, encoding="utf-8")
     print(out)
