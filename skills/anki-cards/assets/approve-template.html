@@ -145,11 +145,10 @@
         front: s.front.trim(),
         back: s.back.trim(),
         source: s.source.trim(),
-        tags: c.tags,
-        approved: true
+        tags: c.tags
       };
     });
-    return { slug: draft.slug, deck: chosenDeck(), cards: data.existing.concat(kept) };
+    return { deck: chosenDeck(), cards: kept };
   }
 
   function send(button, status) {

@@ -8,11 +8,9 @@
 Usage:
     build_approval.py <folder> --decks '<json list of deck names>'
 
-The page embeds the draft, the cards already in cards.json and the deck list inside
-<script id="approve-data" type="application/json">. It loads nothing from the network.
-On approval the page POSTs {deck, cards} where cards = every card already in cards.json
-plus the kept cards with their edited text and approved: true, so serve_and_wait.py can
-write the body verbatim as cards.json.
+The page embeds the draft and the deck list inside <script id="approve-data" type="application/json">.
+It loads nothing from the network. On approval the page POSTs {deck, cards} where cards are the
+kept cards with their edited text; serve_and_wait.py appends them to cards.json with approved: true.
 
 Exit codes:
     0  approve.html written, its path on stdout
@@ -159,7 +157,7 @@ def main() -> None:
     if errors:
         die("cards.draft.json invalid: " + "; ".join(errors))
 
-    payload = {"draft": draft, "existing": (existing or {}).get("cards", []), "decks": decks}
+    payload = {"draft": draft, "decks": decks}
     data = json.dumps(payload, ensure_ascii=False)
     if "</script" in data.lower():
         die("cards.draft.json must not contain the text '</script'")

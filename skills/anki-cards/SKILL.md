@@ -67,7 +67,7 @@ This overwrites the previous draft. `cards.json` is never written by hand.
 ${CLAUDE_SKILL_DIR}/scripts/build_approval.py <folder> --decks '<json list from Step 2>'
 ```
 
-It validates the draft against the contract (slug, deck, ids, one card at least per `keep` question, no card for a `drop` or already-carded question, `questions.json` order, `basic` | `cloze`, `{{c1::` on cloze fronts, non-empty `back` and `source`, the exact `source` string, the exact tags) and writes `approve.html` with the draft, the cards already in `cards.json` and the deck list embedded. The page loads nothing from the network.
+It validates the draft against the contract (slug, deck, ids, one card at least per `keep` question, no card for a `drop` or already-carded question, `questions.json` order, `basic` | `cloze`, `{{c1::` on cloze fronts, non-empty `back` and `source`, the exact `source` string, the exact tags) and writes `approve.html` with the draft and the deck list embedded. The page loads nothing from the network.
 
 - Exit 1: stderr holds one line with every problem, prefixed by the card id. Fix `cards.draft.json` and run it again. Stop after three failed attempts and show the user the last line.
 - Exit 0: it prints the path of `approve.html`.
@@ -82,7 +82,7 @@ ${CLAUDE_SKILL_DIR}/scripts/serve_and_wait.py --dir <folder> --page approve.html
 
 Use the Bash tool with `run_in_background: true`. The first line on stdout is the URL (`http://127.0.0.1:<port>/approve.html`); the script also opens it in the default browser. Tell the user the URL, that each card can be edited in place, that the deck comes from the dropdown or the typed name, and that the page waits for up to two hours. Then end your turn. Edits and keep/drop choices persist in the page (`localStorage`), so a closed tab loses nothing.
 
-The page posts every card already in `cards.json` plus the kept cards with `approved: true`, so the server writes the body verbatim as `cards.json` and nothing already recorded is lost.
+The page posts the deck and the kept cards; the server appends them to `cards.json` with `approved: true` and never rewrites a card already there, so nothing already recorded is lost. A card id already in `cards.json` (the same draft approved from another page) is refused and the page shows the reason.
 
 ### Step 6: After the server exits
 

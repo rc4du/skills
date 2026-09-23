@@ -16,10 +16,13 @@ Behaviour:
     - an invalid POST is answered 400 with {"error": "<reason>"} and the server keeps waiting
     - no valid POST within <timeout> seconds: exit 2
 
-Validation by endpoint (this script is shared by quiz-me and anki-cards, byte for byte):
-    /results  body.slug equals the folder name; body.answers holds exactly one entry per question id of questions.json
-    /approve  body.deck is a non-empty string; body.cards is a list
-    other     body is a JSON object
+Validation and write by endpoint (this script is shared by quiz-me and anki-cards, byte for byte):
+    /results  body.slug equals the folder name; body.answers holds exactly one entry per question id of questions.json;
+              the body is written as is
+    /approve  body.deck is a non-empty string; body.cards is a list of objects with distinct string ids, none already
+              in <out>; <out> is rewritten with its cards unchanged, the posted cards appended with approved: true,
+              and deck set to body.deck, so the first approval of an id wins
+    other     body is a JSON object, written as is
 
 Exit codes: 0 valid POST written; 1 bad arguments; 2 timeout.
 """
@@ -69,22 +72,53 @@ def validate_results(body: dict, folder: Path) -> str | None:
     return None
 
 
-def validate_approve(body: dict) -> str | None:
+def approved_file(out_path: Path) -> dict:
+    if not out_path.is_file():
+        return {"slug": out_path.parent.name, "cards": []}
+    data = json.loads(out_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("cards", []), list):
+        raise ValueError(f"{out_path.name} must be an object with a cards list")
+    return data
+
+
+def validate_approve(body: dict, out_path: Path) -> str | None:
     deck = body.get("deck")
     if not isinstance(deck, str) or not deck.strip():
         return "deck must be a non-empty string"
-    if not isinstance(body.get("cards"), list):
-        return "cards must be a list"
+    cards = body.get("cards")
+    if not isinstance(cards, list) or not all(isinstance(c, dict) and isinstance(c.get("id"), str) for c in cards):
+        return "cards must be a list of objects with a string id"
+    ids = [c["id"] for c in cards]
+    if len(ids) != len(set(ids)):
+        return "cards holds a duplicate id"
+    try:
+        existing = approved_file(out_path)
+    except (OSError, ValueError):
+        return f"{out_path.name} is missing or invalid on the server side"
+    taken = sorted(set(ids) & {str(c.get("id")) for c in existing.get("cards", []) if isinstance(c, dict)})
+    if taken:
+        return f"already approved in {out_path.name}: {', '.join(taken)}"
     return None
 
 
-def validate(body, post_path: str, folder: Path) -> str | None:
+def merge_approved(body: dict, out_path: Path) -> dict:
+    existing = approved_file(out_path)
+    merged = {
+        "slug": existing.get("slug") or out_path.parent.name,
+        "deck": body["deck"],
+        "cards": existing.get("cards", []) + [dict(card, approved=True) for card in body["cards"]],
+    }
+    merged.update({key: value for key, value in existing.items() if key not in merged})
+    return merged
+
+
+def validate(body, post_path: str, folder: Path, out_path: Path) -> str | None:
     if not isinstance(body, dict):
         return "body must be a JSON object"
     if post_path == "/results":
         return validate_results(body, folder)
     if post_path == "/approve":
-        return validate_approve(body)
+        return validate_approve(body, out_path)
     return None
 
 
@@ -137,7 +171,8 @@ class Handler(SimpleHTTPRequestHandler):
         except (UnicodeDecodeError, ValueError):
             self.send_json(HTTPStatus.BAD_REQUEST, {"error": "body is not valid JSON"})
             return
-        reason = validate(body, self.config.post, self.config.dir)
+        out_path = self.config.dir / self.config.out
+        reason = validate(body, self.config.post, self.config.dir, out_path)
         if reason:
             log(f"rejected POST {self.config.post}: {reason}")
             self.send_json(HTTPStatus.BAD_REQUEST, {"error": reason})
@@ -145,8 +180,8 @@ class Handler(SimpleHTTPRequestHandler):
         if self.done.is_set():
             self.send_json(HTTPStatus.CONFLICT, {"error": "a valid POST was already received"})
             return
-        out_path = self.config.dir / self.config.out
-        out_path.write_text(json.dumps(body, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        data = merge_approved(body, out_path) if self.config.post == "/approve" else body
+        out_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         log(f"wrote {out_path}")
         self.send_json(HTTPStatus.OK, {"ok": True, "file": str(out_path)})
         self.done.set()
