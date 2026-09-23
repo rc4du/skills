@@ -18,7 +18,8 @@ Behaviour:
 
 Validation and write by endpoint (this script is shared by quiz-me and anki-cards, byte for byte):
     /results  body.slug equals the folder name; body.answers holds exactly one entry per question id of questions.json;
-              the body is written as is
+              <out> is unchanged since this server started, so of two servers for one folder the first valid POST
+              wins; the body is written as is
     /approve  body.deck is a non-empty string; body.cards is a list of objects with distinct string ids, none already
               in <out>; <out> is rewritten with its cards unchanged, the posted cards appended with approved: true,
               and deck set to body.deck, so the first approval of an id wins
@@ -112,11 +113,22 @@ def merge_approved(body: dict, out_path: Path) -> dict:
     return merged
 
 
-def validate(body, post_path: str, folder: Path, out_path: Path) -> str | None:
+def file_signature(path: Path) -> tuple[int, int] | None:
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    return (stat.st_mtime_ns, stat.st_size)
+
+
+def validate(body, post_path: str, folder: Path, out_path: Path, out_at_start: tuple[int, int] | None) -> str | None:
     if not isinstance(body, dict):
         return "body must be a JSON object"
     if post_path == "/results":
-        return validate_results(body, folder)
+        reason = validate_results(body, folder)
+        if reason is None and file_signature(out_path) != out_at_start:
+            reason = f"{out_path.name} was written by another server after this one started; the first valid POST wins"
+        return reason
     if post_path == "/approve":
         return validate_approve(body, out_path)
     return None
@@ -172,7 +184,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json(HTTPStatus.BAD_REQUEST, {"error": "body is not valid JSON"})
             return
         out_path = self.config.dir / self.config.out
-        reason = validate(body, self.config.post, self.config.dir, out_path)
+        reason = validate(body, self.config.post, self.config.dir, out_path, self.config.out_at_start)
         if reason:
             log(f"rejected POST {self.config.post}: {reason}")
             self.send_json(HTTPStatus.BAD_REQUEST, {"error": reason})
@@ -222,6 +234,7 @@ def main() -> None:
         log("--out must be a file name inside --dir")
         sys.exit(1)
 
+    config.out_at_start = file_signature(config.dir / config.out)
     done = threading.Event()
     server = bind_server(partial(Handler, config=config, done=done))
     port = server.server_address[1]
