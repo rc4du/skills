@@ -79,11 +79,13 @@
 
   var decks = data.decks.slice();
   if (decks.indexOf(draft.deck) < 0) { decks.push(draft.deck); }
+  // a new draft reuses the ids of one that was never approved, so saved edits are tied to the draft's text
+  var DRAFT_SIGNATURE = JSON.stringify(CARDS);
 
   function freshState() {
     var cards = {};
     CARDS.forEach(function (c) { cards[c.id] = { keep: true, front: c.front, back: c.back, source: c.source }; });
-    return { deck: draft.deck, newDeck: '', sent: false, cards: cards };
+    return { draft: DRAFT_SIGNATURE, deck: draft.deck, newDeck: '', sent: false, cards: cards };
   }
 
   function load() {
@@ -91,9 +93,7 @@
       var raw = localStorage.getItem(KEY);
       if (!raw) { return freshState(); }
       var saved = JSON.parse(raw);
-      if (!saved || !saved.cards) { return freshState(); }
-      var ids = CARDS.map(function (c) { return c.id; });
-      if (Object.keys(saved.cards).sort().join(',') !== ids.slice().sort().join(',')) { return freshState(); }
+      if (!saved || !saved.cards || saved.draft !== DRAFT_SIGNATURE) { return freshState(); }
       if (decks.indexOf(saved.deck) < 0) { saved.deck = draft.deck; }
       if (typeof saved.newDeck !== 'string') { saved.newDeck = ''; }
       return saved;
