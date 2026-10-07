@@ -84,6 +84,8 @@ Out: Obsidian - decided out by Carlos before this document. A summarise-with-tim
 
 Three self-contained skills under `skills/`, joined by files in `$STUDY_DIR/<slug>/` instead of by an orchestrator. Each human checkpoint (answer the quiz, approve the cards) is a fixed HTML template served by the same short script, which serves a folder, waits for one POST, writes the file and exits, so the background task ending is what hands control back to Claude. Anki is reached only through AnkiConnect. Changing later: adding a field to a contract is free, renaming one costs three edits, and the note types are the one door that does not reopen cheaply.
 
+Amended 2026-10-06 by Carlos (`.tasks/anki-english-vocab.md`): a fourth skill, `anki-english-vocab`, sits outside this flow (no study folder, no quiz). It shares the AnkiConnect client with `anki-cards` through `shared/ankiconnect.py`, so those two skills are no longer self-contained: they need `shared/` beside `skills/`, which the symlink install provides.
+
 ```mermaid
 erDiagram
   STUDY_FOLDER ||--|| CONTENT_MD : holds
@@ -121,7 +123,7 @@ The quiz template follows the reference author's quiz app, transcribed here on 2
 - `skills/anki-cards/assets/approve-template.html` - deck `<select>` (options injected from `deckNames`, default `meta.json.anki.deck`), one row per card with editable front/back/source, keep/drop toggle, type badge (basic/cloze), "Approve N cards" posts `{deck, cards}` to `/approve`.
 - `skills/anki-cards/scripts/build_approval.py` - injects `cards.draft.json` + deck list into the template, writes `approve.html`.
 - `skills/anki-cards/scripts/serve_and_wait.py` - copy of the `quiz-me` script, so each skill installs alone.
-- `skills/anki-cards/scripts/anki.py` - AnkiConnect client over `http://127.0.0.1:8765`, API version 6, header-less JSON POST, optional `key` from `ANKICONNECT_API_KEY`. Subcommands: `ensure-running` (`open -a Anki`, poll `version` 30 s), `decks` (`deckNames`), `ensure-models` (`modelNames`, `createModel` ×2), `add <cards.json>` (`createDeck`, `addNotes`, write `note_id`s, `sync`), `stats` (`findCards "tag:learn-flow rated:7"`).
+- `skills/anki-cards/scripts/anki.py` - AnkiConnect client over `http://127.0.0.1:8765`, API version 6, header-less JSON POST, optional `key` from `ANKICONNECT_API_KEY` (amended 2026-10-06: the client moves to `shared/ankiconnect.py`, `anki.py` imports it). Subcommands: `ensure-running` (`open -a Anki`, poll `version` 30 s), `decks` (`deckNames`), `ensure-models` (`modelNames`, `createModel` ×2), `add <cards.json>` (`createDeck`, `addNotes`, write `note_id`s, `sync`), `stats` (`findCards "tag:learn-flow rated:7"`).
 - `skills/anki-cards/references/card-rules.md` - one fact per card; unambiguous front; cloze for lists and sequences; no yes/no; source line always present; keep the source language.
 - `skills/anki-cards/references/note-types.md` - `Learn Basic`: fields `Front`, `Back`, `Source`, one template `Card 1`; `Learn Cloze`: `isCloze: true`, fields `Text`, `Extra`, `Source`. CSS and templates as literals.
 - `install.sh` - symlinks each `skills/*` into `~/.claude/skills/`, idempotent; `--uninstall`.
