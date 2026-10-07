@@ -26,22 +26,17 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import platform
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "shared"))
+import ankiconnect  # noqa: E402
 from _common import die, iso_now, load_json, write_json  # noqa: E402
-
-URL = os.environ.get("ANKICONNECT_URL") or "http://127.0.0.1:8765"
-API_VERSION = 6
-ADDON_CODE = "2055492159"
-WAIT_SECONDS = 30
+from ankiconnect import URL, WAIT_SECONDS, AnkiDown, AnkiError, alive, request  # noqa: E402
 
 CSS = """.card {
   font-family: arial;
@@ -100,57 +95,8 @@ MODELS = {
 FIELDS = {"basic": ("Learn Basic", ("Front", "Back", "Source")), "cloze": ("Learn Cloze", ("Text", "Extra", "Source"))}
 
 
-class AnkiDown(Exception):
-    pass
-
-
-class AnkiError(Exception):
-    pass
-
-
-def request(action: str, params: dict | None = None, timeout: float = 10.0):
-    body: dict = {"action": action, "version": API_VERSION}
-    if params:
-        body["params"] = params
-    key = os.environ.get("ANKICONNECT_API_KEY")
-    if key:
-        body["key"] = key
-    data = json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(URL, data=data, headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except (urllib.error.URLError, OSError, ValueError) as exc:
-        raise AnkiDown(str(exc)) from exc
-    if not isinstance(payload, dict) or "result" not in payload:
-        raise AnkiError(f"{action}: unexpected response {payload!r}")
-    if payload.get("error"):
-        raise AnkiError(f"{action}: {payload['error']}")
-    return payload["result"]
-
-
-def alive() -> bool:
-    try:
-        return request("version", timeout=2.0) == API_VERSION
-    except AnkiDown:
-        return False
-    except AnkiError:
-        return True  # answered with an error (for example a missing api key): the add-on is up
-
-
-def install_steps(slug: str | None) -> str:
-    retry = f"/anki-cards --retry {slug}" if slug else "/anki-cards --retry <slug>"
-    return "\n".join(
-        [
-            f"AnkiConnect version {API_VERSION} did not answer on {URL} within {WAIT_SECONDS} s.",
-            f"Install or update the AnkiConnect add-on, code {ADDON_CODE}:",
-            "  1. Open Anki, then Tools > Add-ons > Get Add-ons...",
-            f"  2. Paste {ADDON_CODE} and press OK.",
-            "  3. Restart Anki and leave it open on your profile.",
-            "Your approved cards are kept in cards.json. Then run:",
-            retry,
-        ]
-    )
+def retry_command(slug: str | None) -> str:
+    return f"/anki-cards --retry {slug or '<slug>'}"
 
 
 def cmd_decks(_args) -> None:
@@ -163,36 +109,12 @@ def cmd_decks(_args) -> None:
 
 
 def check_permission(slug: str | None) -> None:
-    try:
-        result = request("requestPermission")
-    except AnkiError as exc:
-        die(str(exc))
-    if not isinstance(result, dict):
-        return
-    if result.get("permission") == "denied":
-        print(f"AnkiConnect denied this client. Click Yes in the Anki dialog, then run /anki-cards --retry {slug or '<slug>'}")
-        sys.exit(1)
-    # the add-on answers requireApikey (lower k); its README spells requireApiKey
-    needs_key = result.get("requireApikey", result.get("requireApiKey"))
-    if needs_key and not os.environ.get("ANKICONNECT_API_KEY"):
-        print(f"AnkiConnect requires an API key. Export ANKICONNECT_API_KEY with the key from the add-on config, then run /anki-cards --retry {slug or '<slug>'}")
-        sys.exit(1)
+    ankiconnect.check_permission(retry_command(slug))
 
 
 def cmd_ensure_running(args) -> None:
-    if not alive():
-        if platform.system() == "Darwin":
-            subprocess.run(["open", "-a", "Anki"], check=False)
-        else:
-            print("Open Anki by hand; automatic launch is macOS only.", flush=True)
-        deadline = time.monotonic() + args.wait
-        while time.monotonic() < deadline:
-            time.sleep(1)
-            if alive():
-                break
-        else:
-            print(install_steps(args.slug))
-            sys.exit(1)
+    closing = f"Your approved cards are kept in cards.json. Then run:\n{retry_command(args.slug)}"
+    ankiconnect.wait_until_up(closing, args.wait, alive=alive, time=time, subprocess=subprocess, platform=platform)
     check_permission(args.slug)
 
 
