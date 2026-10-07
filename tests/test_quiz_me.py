@@ -389,8 +389,12 @@ def result_rows(page):
     return page.locator(".row")
 
 
-def correct_text(q: dict) -> str:
-    return " OR ".join([q["answer"], *q["accept"]]) if q["type"] == "free" else q["answer"]
+def assert_correct_answer_shown(q: dict, text: str):
+    assert f"Correct answer: {q['answer']}" in text, (q["id"], text)
+    if q["type"] == "free":
+        assert f"Also accepted: {', '.join(q['accept'])}" in text, (q["id"], text)
+    else:
+        assert "Also accepted" not in text, (q["id"], text)
 
 
 def submit_results(page):
@@ -731,7 +735,7 @@ def test_c20_answer_band(chrome, tmp_path):
             q = BY_ID[qid]
             assert page.get_by_text(title, exact=True).is_visible(), qid
             text = main_text(page)
-            assert f"Correct answer: {correct_text(q)}" in text, (qid, text)
+            assert_correct_answer_shown(q, text)
             assert q["explanation"] in text, qid
             assert btn(page, "I GUESSED").is_disabled(), qid
 
@@ -807,7 +811,7 @@ def test_c23_results_view(chrome, tmp_path):
             assert row.get_by_text(SCENARIO_BADGE[q["id"]], exact=True).is_visible(), q["id"]
             text = row.text_content()
             assert f"Your answer: {SCENARIO_ANSWER[q['id']]}" in text, text
-            assert f"Correct answer: {correct_text(q)}" in text, text
+            assert_correct_answer_shown(q, text)
     with serving(folder) as server, browser_page(chrome) as page:
         page.goto(server.url)
         answer_mcq(page, "2")
