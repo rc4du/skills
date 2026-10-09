@@ -2,7 +2,7 @@
 name: anki-english-vocab
 description: Turns English words and expressions into Anki recognition cards with an image, word audio and sentence audio. Takes one or more entries as free text, each with or without the sentence it was found in, drafts the headword, part of speech, plain-English definition, PT-BR translation and example sentence, asks only when a word is ambiguous or already carded, generates the image through the Higgsfield MCP and the audio through ElevenLabs, and writes one Learn Vocab note per sense through AnkiConnect. Use when the user says "add this word to Anki", "make a vocab card", "card this word", "vocabulary card for", "I found this word while reading", pastes English words or expressions to learn, runs /anki-english-vocab, or asks to repair incomplete vocabulary cards with --repair. Do NOT use for cards made from a quiz or a study folder (anki-cards skill), for quizzing (quiz-me skill), for fetching a source (ingest-source skill), for translating a text, or for editing or deleting notes already in Anki.
 argument-hint: "<word or expression>[: <sentence>] ... [--deck <name>] | --repair"
-allowed-tools: "Bash(${CLAUDE_SKILL_DIR}/scripts/* *), mcp__higgsfield__generate_image"
+allowed-tools: "Bash(${CLAUDE_SKILL_DIR}/scripts/* *), mcp__higgsfield__generate_image, mcp__higgsfield__jobs_wait"
 license: MIT
 metadata:
   author: Carlos Eduardo Ribeiro
@@ -86,7 +86,9 @@ Call `mcp__higgsfield__generate_image` once per entry to write (never for a skip
 Flat illustration, solid colours, simple background, no text in the image.
 ```
 
-Keep the URL of the image each call returns: it becomes `image_url`. When a call fails, is refused or returns no URL, do not retry it: the entry gets `"image_url": null` and `image_error` with the reason in a few words, the note is still written, and `--repair` fills the image later.
+Each call answers at once with a job, not with the image: `results[0].id` and `status: "pending"`. After the last call, wait for all of them together with `mcp__higgsfield__jobs_wait` (`jobs: [{"index": 0, "job_id": "<id>"}, ...]`, at most 15 s per call), and call it again while `all_terminal` is `false`. The `result_url` of a `completed` job is that entry's `image_url`.
+
+When a call fails or is refused, or its job ends without a `result_url`, do not generate it again: the entry gets `"image_url": null` and `image_error` with the reason in a few words, the note is still written, and `--repair` fills the image later.
 
 ### Step 5: Write the notes
 
@@ -127,7 +129,7 @@ ${CLAUDE_SKILL_DIR}/scripts/vocab.py pending
 
 `pending` reads the notes tagged `vocab::incomplete` and prints a JSON list: `note_id`, `word`, `definition`, `sentence` (no HTML) and `missing`, drawn from `word_audio`, `sentence_audio`, `image`. When it prints `nothing to repair`, show that line and stop without calling `mcp__higgsfield__generate_image`.
 
-For every note whose `missing` holds `image`, generate the image with the same call as Step 4, its scene taken from the `sentence` that `pending` printed. Then:
+For every note whose `missing` holds `image`, generate the image with the same call as Step 4, its scene taken from the `sentence` that `pending` printed, and wait for the jobs the same way. Then:
 
 ```bash
 ${CLAUDE_SKILL_DIR}/scripts/vocab.py repair <<'JSON'
@@ -150,7 +152,7 @@ Actions:
 1. Headword `reluctant`, sentence kept as typed.
 2. `ensure-running`, `ensure-model`, `lookup reluctant` → `[]`.
 3. No question. Print `reluctant (adjective) - your sentence`.
-4. One `mcp__higgsfield__generate_image` call: a woman pausing at an open front door with her coat on, looking back into the room, plus the style suffix.
+4. One `mcp__higgsfield__generate_image` call: a woman pausing at an open front door with her coat on, looking back into the room, plus the style suffix. `mcp__higgsfield__jobs_wait` returns the `result_url`.
 5. `add` with one entry, `found: "reluctant"`, no `form_note`.
 
 Result: `added reluctant (adjective)` and `added 1 · incomplete 0 · skipped 0 (already in Anki) · failed 0`.
@@ -186,6 +188,11 @@ Solution: unset it or set it to `elevenlabs`. Nothing was generated or written.
 
 Cause: ElevenLabs refused the key.
 Solution: export a valid `ELEVENLABS_API_KEY` in the shell that runs Claude Code, then `/anki-english-vocab --repair`. The note is already in Anki without audio.
+
+### `incomplete ... word audio: HTTP 402`
+
+Cause: the plan does not cover the voice. A free ElevenLabs plan cannot use a Voice Library voice through the API.
+Solution: set `ELEVENLABS_VOICE_ID` to one of the account's default voices, or upgrade the plan, then `/anki-english-vocab --repair`.
 
 ### `incomplete ... image: no result URL`
 
