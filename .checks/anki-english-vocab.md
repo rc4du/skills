@@ -14,6 +14,7 @@ Sources:
 - conversation, 2026-10-07 - Carlos's answers before the first commit: the real run of C49 is authorised with `reluctant: She was reluctant to leave.` and the note stays in his collection ("Rodar e manter"); commits go straight to `main`, as for the three earlier skills; `./install.sh` is run at the end to link the new skill into `~/.claude/skills`
 - real run, 2026-10-08, following `SKILL.md` on Carlos's collection: `ensure-running` opened Anki; `ensure-model` created `Learn Vocab`; `lookup reluctant` printed `[]`; `mcp__higgsfield__generate_image` answered `{"results": [{"id": "<job>", "status": "pending"}]}` with no URL, and `mcp__higgsfield__jobs_wait` returned `status: "completed"` with `result_url` (a `.png` on CloudFront, `content-type: image/png`, 998,240 bytes); `add` stored the image and added note `1791512639536` to `English::Vocabulary`; both ElevenLabs requests answered `HTTP 402` (`paid_plan_required`: "Free users cannot use library voices via the API" - the exported `ELEVENLABS_VOICE_ID` is a Voice Library voice on a free plan), so the note was written without audio and tagged `vocab::incomplete`, as criterion 21 says; `sync` answered `auth not configured`, one line, exit 0; `pending` lists the note with `missing: ["word_audio", "sentence_audio"]`. C49 stays red until a voice the plan covers is set and `--repair` runs
 - review, 2026-10-09, before the Verifier: five independent reviewers over `23ff206..HEAD` (criteria, fidelity to the installed add-on, mutation of the proofs, following `SKILL.md` cold, the client extraction), each finding handed to a skeptic told to refute it; 32 confirmed, 18 dismissed. Three defects in `vocab.py` became C56-C58; the proofs that let a mutant live were tightened without changing their checks; the extraction came back clean (56 of 57 command-line scenarios byte-identical, the 57th a traceback's module name)
+- Verifier, round 1, 2026-10-09, `.checks/anki-english-vocab.verified.md` at `250c96c`: FAIL, 57 of 58 proven. C49 is red for the reason above. Its gaps on green proofs were answered additively: the `jobs_wait` door of Landing became C59, C33 gained the proof that puts the refused entry first, C50 and C57 were pinned harder, and the sentence that said only C13 and C14 run in process was corrected to name C38's timeout proof. Left open and said so: C11 is proven on the template text, never on a rendered card; the task itself still names two tools under Unresolved 14 and criterion 10, and amending it is Carlos's call
 
 ## Out of scope
 
@@ -51,7 +52,7 @@ Builder's choices under Unresolved 7 (script names, argument shapes, how entries
 
 ## Checks
 
-Proof runner: `tests/test_anki_english_vocab.py` is a PEP 723 script that runs pytest on itself, so every proof is `uv run --script tests/test_anki_english_vocab.py -k <test>`. `vocab.py` runs as a `sys.executable` subprocess against a mock AnkiConnect (`ANKICONNECT_URL`) and a mock HTTP server that plays ElevenLabs (`ELEVENLABS_URL`) and the image host; two proofs load the module and replace `urllib.request.urlopen` instead, because they assert the endpoint used when no override is set and the timeout passed. The proof marked *anki* reads the real AnkiConnect on `127.0.0.1:8765` and writes nothing.
+Proof runner: `tests/test_anki_english_vocab.py` is a PEP 723 script that runs pytest on itself, so every proof is `uv run --script tests/test_anki_english_vocab.py -k <test>`. `vocab.py` runs as a `sys.executable` subprocess against a mock AnkiConnect (`ANKICONNECT_URL`) and a mock HTTP server that plays ElevenLabs (`ELEVENLABS_URL`) and the image host; three proofs load the module and replace `urllib.request.urlopen` instead: C13 and C14, because they assert the endpoint used when no override is set and the timeout passed, and the timeout proof of C38, because waiting out two real 30 s timeouts at the boundary costs a minute per run. The proof marked *anki* reads the real AnkiConnect on `127.0.0.1:8765` and writes nothing.
 
 ### S1 - One entry becomes a note (crit. 1-7, Unresolved 4, 5, 9) · 3 files · ~70 KB · ~18k
 
@@ -169,6 +170,7 @@ Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c32_empty_input
 
 **C33** (crit. 18, Unresolved 16) - With four entries (complete, a medium missing, `skip: true`, an `addNote` refused as a duplicate), the two writable ones are added although one `addNote` failed, stdout holds one line per entry in input order starting with `added`, `incomplete`, `skipped` and `failed`, the total line is `added 1 · incomplete 1 · skipped 1 (already in Anki) · failed 1`, and no `deleteMediaFile` is sent for the failed entry
 Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c33_one_line_per_entry`
+Proof: `uv run --script tests/test_anki_english_vocab.py -k test_failure_does_not_stop_the_run`
 
 **C34** (crit. 19) - `sync` is sent exactly once in an `add` run, after the last `addNote`
 Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c34_sync_once`
@@ -232,6 +234,9 @@ Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c50_readme_reco
 **C51** (crit. 29, Unresolved 14) - `skills/anki-english-vocab/SKILL.md` frontmatter holds `name: anki-english-vocab`, an `argument-hint`, `allowed-tools` naming `Bash(${CLAUDE_SKILL_DIR}/scripts/* *)` and `mcp__higgsfield__generate_image`, `license: MIT`, `metadata.author: Carlos Eduardo Ribeiro`, `metadata.version: 1.0.0` and a single-line `description` of at most 1,024 characters
 Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c51_skill_frontmatter`
 
+**C59** (crit. 10, Landing "The image URL comes from a second MCP tool", added after round 1) - `allowed-tools` names `mcp__higgsfield__jobs_wait`, and Step 4 of `SKILL.md` states that each `generate_image` call answers a pending job, that the jobs are waited for together with `mcp__higgsfield__jobs_wait` until `all_terminal`, and that the `result_url` of a `completed` job is the entry's `image_url`; the Repair section waits the same way
+Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c59_image_url_comes_from_the_finished_job`
+
 **C52** (crit. 29) - The `SKILL.md` body is at most 500 lines and `validate_skill.py skills/anki-english-vocab` exits 0
 Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c52_validate_skill`
 
@@ -276,7 +281,7 @@ Written although the profile is `light`, because the sets are named in the sourc
 | callers of the shared client (2) | `anki.py` C47 · `vocab.py` C46, C26 | - |
 | Unresolved defaults (19) | 1 C49 · 2 C38 (voice unset) · 3 C12 · 4 C1 · 5 C1 · 6 C26 · 7 Landing · 8 C2 (no warning line) · 9 C11 · 10 C22 · 11 C14 · 12 C19 · 13 C48 · 14 C51 · 15 C33 · 16 C33 · 17 C32 · 18 C42 · 19 C28, C29 | - |
 
-- Claims naming an exit code, a request shape or a line of output: C1, C7-C10, C12, C15-C17, C19-C24, C26, C27, C30, C33-C41, C43-C46, C56-C58 - each proof runs `vocab.py` as a subprocess against the mock servers; C13 and C14 alone load the module and replace `urllib.request.urlopen`, because they assert what is used when no override is set
+- Claims naming an exit code, a request shape or a line of output: C1, C7-C10, C12, C15-C17, C19-C24, C26, C27, C30, C33-C41, C43-C46, C56-C58 - each proof runs `vocab.py` as a subprocess against the mock servers; C13, C14 and `test_c38_tts_timeout` load the module and replace `urllib.request.urlopen` instead; the timeout cause of C38 is therefore proven below the process boundary, a level gap the Verifier named in round 1 and that is kept, the other six causes crossing it
 - Claims proven as statements in a document, by the task's own rule (Unresolved 19): C3, C18, C25, C28, C29, C31, C32, C42, C54 - none of them is proven by execution, and C49 is the only run that exercises them
 - No other check claims more than the single case its proof exercises
 

@@ -920,6 +920,11 @@ def test_c57_refused_duplicate_keeps_existing_media():
     assert anki.media[sentence_audio] == MP3 + SENTENCE.encode()
     assert anki.media[image] == PNG
 
+    with servers() as (anki, web):
+        pending = anki.seed("dwell", "to keep thinking about something", tags=("vocab", INCOMPLETE), WordAudio="", SentenceAudio="", Image="")
+        ok(run_vocab("repair", anki=anki, web=web, stdin=json.dumps({"images": [{"note_id": pending, "url": web.url + "/img/scene.png"}]})))
+    assert [p.get("deleteExisting") for p in anki.params("storeMediaFile")] == [False] * 3
+
 
 def test_c58_sentence_audio_keeps_symbols():
     sentence = "Tom & Jerry were reluctant if x < y and y > z, cats&notes too."
@@ -1361,9 +1366,9 @@ def test_c49_live_note():
 
 
 def test_c50_readme_records_the_image():
-    lines = [line for line in README.read_text("utf-8").splitlines() if re.search(r"image/(png|jpeg|webp)", line)]
-    assert lines, "the README names no image content type"
-    assert any(re.search(r"\d[\d.,]* ?(KB|MB|bytes)", line) for line in lines), lines
+    lines = [line for line in README.read_text("utf-8").splitlines() if "`image/png`" in line]
+    assert lines, "the README does not name the content type observed"
+    assert any("998,240 bytes" in line for line in lines), lines
 
 
 def test_c51_skill_frontmatter():
@@ -1379,6 +1384,19 @@ def test_c51_skill_frontmatter():
     assert len(description_lines) == 1
     assert data["description"] == description_lines[0][len("description:") :].strip()
     assert len(data["description"]) <= 1024
+
+
+def test_c59_image_url_comes_from_the_finished_job():
+    data, _, _ = skill_frontmatter()
+    assert "mcp__higgsfield__jobs_wait" in data["allowed-tools"]
+    has_all(
+        section(skill_text(), "### Step 4"),
+        'each call answers at once with a job, not with the image: `results[0].id` and `status: "pending"`',
+        "after the last call, wait for all of them together with `mcp__higgsfield__jobs_wait`",
+        "and call it again while `all_terminal` is `false`",
+        "the `result_url` of a `completed` job is that entry's `image_url`",
+    )
+    has_all(section(skill_text(), "### Repair"), "and wait for the jobs the same way")
 
 
 def test_c52_validate_skill():
