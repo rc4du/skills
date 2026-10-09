@@ -13,6 +13,7 @@ How to write the text of one vocabulary card. The script never rewrites what you
 - `found` is the form exactly as it stands in the sentence (`dwelt`, `Reluctant`, `gave up`). The script puts the bold around it.
 - When `found` is an inflected form, write `form_note` as `<form>: <what it is> of <headword>`: `dwelt: past tense of dwell`, `mice: plural of mouse`.
 - When `found` equals the headword, send no `form_note`; the script empties it anyway.
+- When an expression is split in the sentence (`He gave it up last year`), `found` is the whole span from its first word to its last: `gave it up`.
 - When the sentence given does not contain the word or any inflection of it, send `found: null`. The note is written with the sentence unchanged and the summary line says so.
 
 ## Definition and translation

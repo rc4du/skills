@@ -65,7 +65,7 @@ Decide the sense of every entry, collecting questions instead of asking them one
 
 - An entry with a sentence gets no sense question: the sense is the one the sentence uses.
 - An entry without a sentence whose word has more than one common sense gets a question listing two to four senses, each as part of speech plus a one-line definition. The user picks one or more, and every sense picked becomes its own note.
-- When `lookup` returns notes for a headword and the entry has no sentence, show the senses already carded and ask whether to add a new one.
+- When `lookup` returns notes for a headword and the entry has no sentence, show the senses already carded and ask whether to add a new one. A sense the user names becomes an entry to write; if the user declines, the entry is skipped the same way as below, with the `part_of_speech` and `definition` of the first note found.
 - When `lookup` returns notes for a headword and the entry's sentence uses a sense already carded, the entry is skipped: pass it to `add` with `"skip": true` and the `part_of_speech` and `definition` of the note found, and generate no image for it.
 
 Then:
@@ -194,9 +194,9 @@ Solution: export a valid `ELEVENLABS_API_KEY` in the shell that runs Claude Code
 Cause: the plan does not cover the voice. A free ElevenLabs plan cannot use a Voice Library voice through the API.
 Solution: set `ELEVENLABS_VOICE_ID` to one of the account's default voices, or upgrade the plan, then `/anki-english-vocab --repair`.
 
-### `incomplete ... image: no result URL`
+### `incomplete ... image: <reason>`
 
-Cause: the image call failed, was refused or ran out of credits.
+Cause: the image call failed, was refused or ran out of credits (the reason is the `image_error` you passed, or `no result URL` when there was none), or the download of its URL failed.
 Solution: `/anki-english-vocab --repair` generates it again from the note's sentence.
 
 ### `failed ... addNote: cannot create note because it is a duplicate`

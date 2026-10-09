@@ -2,7 +2,7 @@
 
 `vocab.py ensure-model` creates this note type when `modelNames` does not list it, with `createModel` and exactly this payload. A type that exists is never modified: renaming a type or a field after cards exist is a manual operation inside Anki, so the names below are final. Later changes to the templates or the CSS are made inside Anki, not here.
 
-The payload is the `MODEL` literal of `scripts/vocab.py`; this file is printed by `vocab.py model`. After editing the script, regenerate the block below so both stay identical.
+The payload is the `MODEL` literal of `scripts/vocab.py`; it is printed by `vocab.py model`. After editing the script, regenerate the block below so both stay identical.
 
 The CSS starts from the `.card` rule of `Learn Basic`. One template, `Card 1`: the front shows the image, the word and the word audio; the back adds the part of speech, the definition, the translation, the form note, the sentence and the sentence audio. The image and the form note sit inside conditional sections and the two audio fields are bare replacements, so an empty field leaves nothing on the card.
 
