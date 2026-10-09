@@ -20,6 +20,7 @@ from __future__ import annotations
 import ast
 import base64
 import email.message
+import hashlib
 import importlib.util
 import io
 import json
@@ -133,6 +134,7 @@ def add(entries: list[dict], anki, web, *args: str, **kwargs) -> subprocess.Comp
 
 def ok(proc: subprocess.CompletedProcess) -> str:
     assert proc.returncode == 0, (proc.returncode, proc.stdout, proc.stderr)
+    assert KEY not in proc.stdout and KEY not in proc.stderr
     return proc.stdout
 
 
@@ -140,6 +142,7 @@ def refused(proc: subprocess.CompletedProcess, code: int = 1) -> str:
     """The single stderr line of a run that must fail with `code` and print nothing on stdout."""
     assert proc.returncode == code, (proc.returncode, proc.stdout, proc.stderr)
     assert proc.stdout == "", proc.stdout
+    assert KEY not in proc.stderr
     lines = proc.stderr.splitlines()
     assert len(lines) == 1, proc.stderr
     return lines[0]
@@ -189,8 +192,33 @@ def template() -> dict:
 # --- mock AnkiConnect ---------------------------------------------------------
 
 
+PARAMS = {
+    "version": set(),
+    "requestPermission": set(),
+    "deckNames": set(),
+    "modelNames": set(),
+    "sync": set(),
+    "createDeck": {"deck"},
+    "createModel": {"modelName", "inOrderFields", "cardTemplates", "css", "isCloze"},
+    "findNotes": {"query"},
+    "notesInfo": {"notes", "query"},
+    "cardsInfo": {"cards"},
+    "getDecks": {"cards"},
+    "storeMediaFile": {"filename", "data", "path", "url", "skipHash", "deleteExisting"},
+    "deleteMediaFile": {"filename"},
+    "addNote": {"note"},
+    "updateNoteFields": {"note"},
+    "addTags": {"notes", "tags"},
+    "removeTags": {"notes", "tags"},
+}
+
+
 class MockAnki:
-    """AnkiConnect v6 on a free loopback port, with notes, tags and media; records every request body."""
+    """AnkiConnect v6 on a free loopback port, with notes, tags and media; records every request body.
+
+    It refuses what the installed add-on refuses: a request without version 6, a parameter the action
+    does not take, a template naming an unknown field, a media file with no data.
+    """
 
     def __init__(self, models=("Learn Vocab",), decks=("Default",)):
         self.models = set(models)
@@ -198,6 +226,7 @@ class MockAnki:
         self.notes: dict[int, dict] = {}
         self.media: dict[str, bytes] = {}
         self.returned: list[str] = []
+        self.ghosts: list[int] = []
         self.requests: list[dict] = []
         self.errors: dict[str, str] = {}
         self.next_id = 1759800000001
@@ -233,7 +262,7 @@ class MockAnki:
         for note_id, note in self.notes.items():
             if all(self.matches(note_id, note, term) for term in terms):
                 found.append(note_id)
-        return found
+        return found + self.ghosts
 
     def matches(self, note_id: int, note: dict, term: str) -> bool:
         if term.startswith("-"):
@@ -269,6 +298,11 @@ class MockAnki:
         params = body.get("params") or {}
         if action in self.errors:
             return {"result": None, "error": self.errors[action]}
+        if body.get("version") != 6:
+            return {"result": None, "error": "this mock answers version 6 only"}
+        unexpected = sorted(set(params) - PARAMS.get(action, set(params)))
+        if unexpected:
+            return {"result": None, "error": f"{action}() got an unexpected keyword argument '{unexpected[0]}'"}
         try:
             return {"result": self.dispatch(action, params), "error": None}
         except ValueError as exc:
@@ -290,13 +324,18 @@ class MockAnki:
         if action == "createModel":
             if params["modelName"] in self.models:
                 raise ValueError("Model name already exists")
+            known = {*params["inOrderFields"], "FrontSide"}
+            for card in params["cardTemplates"]:
+                for name in re.findall(r"\{\{[#/^]?(?:[a-z-]+:)*([^{}:]+)\}\}", card["Front"] + card["Back"]):
+                    if name not in known:
+                        raise ValueError(f"template names an unknown field: {name}")
             self.models.add(params["modelName"])
             return {"id": 1, "name": params["modelName"]}
         if action == "findNotes":
             return self.find(params.get("query") or "")
         if action == "notesInfo":
             ids = params["notes"] if "notes" in params else self.find(params["query"])
-            return [self.info(note_id) for note_id in ids]
+            return [self.info(note_id) if note_id in self.notes else {} for note_id in ids]
         if action == "cardsInfo":
             return [{"cardId": card, "note": card // 10, "deckName": self.notes[card // 10]["deckName"], "modelName": self.notes[card // 10]["modelName"]} for card in params["cards"]]
         if action == "getDecks":
@@ -305,10 +344,14 @@ class MockAnki:
                 decks.setdefault(self.notes[card // 10]["deckName"], []).append(card)
             return decks
         if action == "storeMediaFile":
-            if "data" not in params:
-                raise ValueError('this mock stores base64 "data" only')
+            if not params.get("data"):
+                raise ValueError('You must provide a "data", "path", or "url" field.')
+            data = base64.b64decode(params["data"])
             name = "stored-" + params["filename"]
-            self.media[name] = base64.b64decode(params["data"])
+            if not params.get("deleteExisting", True) and self.media.get(name, data) != data:
+                stem, dot, suffix = name.rpartition(".")
+                name = f"{stem}-{hashlib.sha1(data).hexdigest()}{dot}{suffix}"
+            self.media[name] = data
             self.returned.append(name)
             return name
         if action == "deleteMediaFile":
@@ -401,8 +444,9 @@ class MockWeb:
         self.tts: list[dict] = []
         self.gets: list[str] = []
         self.tts_status = 200
-        self.tts_error = b'{"detail": {"status": "refused"}}'
+        self.tts_error = json.dumps({"detail": {"status": "refused", "message": f"key {KEY} refused"}}).encode()
         self.images: dict[str, tuple[int, str, bytes]] = {"/img/scene.png": (200, "image/png", PNG)}
+        self.cut_short: set[str] = set()
 
     def texts(self) -> list[str]:
         return [r["body"]["text"] for r in self.tts]
@@ -414,7 +458,7 @@ class MockWeb:
             def reply(self, status: int, content_type: str, data: bytes) -> None:
                 self.send_response(status)
                 self.send_header("Content-Type", content_type)
-                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Content-Length", str(len(data) + (1000 if self.path in mock.cut_short else 0)))
                 self.end_headers()
                 self.wfile.write(data)
 
@@ -508,7 +552,9 @@ def run_in_process(monkeypatch, capsys, wire: Wire, entries: list[dict]) -> str:
         module.main()
     except SystemExit as stopped:
         assert stopped.code in (0, None), stopped.code
-    return capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert KEY not in captured.out and KEY not in captured.err
+    return captured.out
 
 
 # --- S1: one entry becomes a note ------------------------------------------------
@@ -531,6 +577,11 @@ def test_c01_note_payload():
     assert fields["Sentence"] == "She was <b>reluctant</b> to leave."
     assert fields["Key"] == f"reluctant · {DEFINITION}"
 
+    with servers() as (anki, web):
+        ok(add([entry("Monday", "noun", "the day after Sunday", "segunda-feira", "See you on Monday.", "Monday")], anki, web))
+    [note] = anki.added()
+    assert note["fields"]["Key"] == "Monday · the day after Sunday"
+
 
 LONG_TAIL = " ".join(["and then she waited a little longer by the door"] * 6)
 GIVEN_SENTENCES = [
@@ -538,10 +589,11 @@ GIVEN_SENTENCES = [
     ('"I\'m reluctant," she said; he wasn\'t.', '"I\'m <b>reluctant</b>," she said; he wasn\'t.'),
     (f"Às 7h, no café — “she was reluctant”, disse João, {LONG_TAIL}.", f"Às 7h, no café — “she was <b>reluctant</b>”, disse João, {LONG_TAIL}."),
     ("He was reluctant, then less reluctant, then gone.", "He was <b>reluctant</b>, then less reluctant, then gone."),
+    ("R&D was reluctant\tto pay > 5 % or < 3 %.", "R&D was <b>reluctant</b>\tto pay > 5 % or < 3 %."),
 ]
 
 
-@pytest.mark.parametrize(("sentence", "expected"), GIVEN_SENTENCES, ids=["capitalised", "quotes", "non-ascii-long", "twice"])
+@pytest.mark.parametrize(("sentence", "expected"), GIVEN_SENTENCES, ids=["capitalised", "quotes", "non-ascii-long", "twice", "symbols"])
 def test_c02_given_sentence_untouched(sentence, expected):
     with servers() as (anki, web):
         out = ok(add([entry(sentence=sentence)], anki, web))
@@ -555,8 +607,24 @@ def test_c02_given_sentence_untouched(sentence, expected):
     assert "sentence" not in line, line
 
 
+WHOLE_WORDS = [
+    ("art", "The party had art on every wall.", "The party had <b>art</b> on every wall."),
+    ("art", "The smart art dealer left.", "The smart <b>art</b> dealer left."),
+    ("art", "Artists love art.", "Artists love <b>art</b>."),
+    ("Mr.", "Mrs Smith met Mr. Jones.", "Mrs Smith met <b>Mr.</b> Jones."),
+]
+
+
+@pytest.mark.parametrize(("word", "sentence", "expected"), WHOLE_WORDS, ids=["inside-a-word", "suffix-of-a-word", "prefix-of-a-word", "punctuation"])
+def test_c02_whole_word(word, sentence, expected):
+    with servers() as (anki, web):
+        ok(add([entry(word, "noun", "a definition", "tradução", sentence, word)], anki, web))
+    [note] = anki.added()
+    assert note["fields"]["Sentence"] == expected
+
+
 def test_c03_generated_sentence_rule():
-    has_all(RULES.read_text("utf-8"), "without a sentence", "one English sentence", "the headword or one of its inflections", "`found`")
+    has_all(RULES.read_text("utf-8"), "an entry without a sentence: write one English sentence", "that contains the headword or one of its inflections", "set `found` to the form you used")
 
 
 def test_c04_inflected_form():
@@ -648,6 +716,8 @@ def test_c11_empty_field_renders_nothing():
     assert re.search(r"\{\{#Image\}\}.*\{\{Image\}\}.*\{\{/Image\}\}", card["Front"], re.S)
     assert card["Back"].count("{{FormNote}}") == 1
     assert re.search(r"\{\{#FormNote\}\}.*\{\{FormNote\}\}.*\{\{/FormNote\}\}", card["Back"], re.S)
+    assert 'class="image"' not in re.sub(r"\{\{#Image\}\}.*?\{\{/Image\}\}", "", card["Front"], flags=re.S)
+    assert 'class="form-note"' not in re.sub(r"\{\{#FormNote\}\}.*?\{\{/FormNote\}\}", "", card["Back"], flags=re.S)
     assert "{{WordAudio}}" in [line.strip() for line in card["Front"].splitlines()]
     assert "{{SentenceAudio}}" in [line.strip() for line in card["Back"].splitlines()]
 
@@ -657,7 +727,7 @@ def test_c11_empty_field_renders_nothing():
 
 def test_c12_two_tts_requests():
     with servers() as (anki, web):
-        ok(add([entry()], anki, web))
+        ok(add([entry(sentence="She was <i>reluctant</i> to leave.")], anki, web))
     assert len(web.tts) == 2
     for request in web.tts:
         assert request["path"] == f"/v1/text-to-speech/{VOICE}"
@@ -725,7 +795,12 @@ def test_c17_unknown_provider(tmp_path, name):
 
 def test_c18_generate_image_instruction():
     text = skill_text()
-    has_all(text, "call `mcp__higgsfield__generate_image` once per entry", '`model: "gpt_image_2_5"`', '`aspect_ratio: "4:3"`', "the scene of the entry's sentence", "followed by the style suffix")
+    has_all(
+        text,
+        "call `mcp__higgsfield__generate_image` once per entry to write (never for a skipped one)",
+        'with `model: "gpt_image_2_5"`, `aspect_ratio: "4:3"` and a `prompt` made of the scene of the entry\'s sentence',
+        "followed by the style suffix, unchanged",
+    )
     suffix = [line for line in text.splitlines() if "flat illustration" in line.lower()]
     assert suffix, "no style suffix literal"
     has_all(suffix[0], "flat illustration", "solid colours", "simple background", "no text")
@@ -796,6 +871,64 @@ def test_c22_media_file_names():
     assert first["image"].endswith(".png")
     assert other["image"].endswith(".jpg")
 
+    with servers() as (anki, web):
+        pending = anki.seed("reluctant", DEFINITION, tags=("vocab", INCOMPLETE), Sentence="She was <b>reluctant</b> to leave.", WordAudio="", SentenceAudio="", Image="")
+        ok(run_vocab("repair", anki=anki, web=web, stdin=json.dumps({"images": [{"note_id": pending, "url": web.url + "/img/scene.png"}]})))
+    assert {p["filename"] for p in anki.params("storeMediaFile")} == set(first.values())
+
+
+TRANSPORT = {
+    "key-ends-in-cr": ("word audio: request failed", "sentence audio: request failed"),
+    "image-cut-short": ("image: request failed",),
+    "image-empty": ("image: empty answer",),
+}
+
+
+@pytest.mark.parametrize("case", list(TRANSPORT))
+def test_c56_transport_failures(case):
+    with servers() as (anki, web):
+        web.images["/img/broken.png"] = (200, "image/png", b"" if case == "image-empty" else PNG)
+        if case == "image-cut-short":
+            web.cut_short.add("/img/broken.png")
+        broken = entry() if case == "key-ends-in-cr" else entry(image_url=web.url + "/img/broken.png")
+        later = entry("dwell", "verb", "to keep thinking about something", "remoer", "She dwelt on it.", "dwelt")
+        out = ok(add([broken, later], anki, web, key=KEY + "\r" if case == "key-ends-in-cr" else KEY))
+    lines = out.splitlines()
+    assert lines[0].startswith("incomplete reluctant"), lines[0]
+    for reason in TRANSPORT[case]:
+        assert reason in lines[0], lines[0]
+    assert lines[1].split()[0] == ("incomplete" if case == "key-ends-in-cr" else "added"), lines[1]
+    assert [note["fields"]["Word"] for note in anki.added()] == ["reluctant", "dwell"]
+    assert len(anki.notes) == 2
+    assert anki.actions().count("sync") == 1
+    assert any(TOTAL_LINE.match(line) for line in lines), out
+
+
+def test_c57_refused_duplicate_keeps_existing_media():
+    with servers() as (anki, web):
+        web.images["/img/other.png"] = (200, "image/png", PNG + b"-of-the-refused-entry")
+        refused_entry = entry(sentence="He seemed reluctant to answer the question.", image_url=web.url + "/img/other.png")
+        out = ok(add([entry(), refused_entry], anki, web))
+    assert [line.split()[0] for line in out.splitlines()[:2]] == ["added", "failed"]
+    stores = anki.params("storeMediaFile")
+    assert len(stores) == 6
+    assert [p.get("deleteExisting") for p in stores] == [False] * 6
+    [note] = anki.notes.values()
+    assert note["fields"]["Sentence"] == "She was <b>reluctant</b> to leave."
+    [sentence_audio] = re.findall(r"\[sound:(.+?)\]", note["fields"]["SentenceAudio"])
+    [image] = re.findall(r'<img src="(.+?)">', note["fields"]["Image"])
+    assert anki.media[sentence_audio] == MP3 + SENTENCE.encode()
+    assert anki.media[image] == PNG
+
+
+def test_c58_sentence_audio_keeps_symbols():
+    sentence = "Tom & Jerry were reluctant if x < y and y > z, cats&notes too."
+    with servers() as (anki, web):
+        ok(add([entry(sentence=sentence)], anki, web))
+    assert sorted(web.texts()) == sorted(["reluctant", sentence])
+    [note] = anki.added()
+    assert note["fields"]["Sentence"] == "Tom & Jerry were <b>reluctant</b> if x < y and y > z, cats&notes too."
+
 
 # --- S3: questions before anything is spent ------------------------------------------
 
@@ -829,13 +962,13 @@ def test_c25_checks_come_first():
     checks = [workflow.index(f"vocab.py {command}") for command in ("ensure-running", "ensure-model", "lookup")]
     assert checks == sorted(checks)
     assert checks[-1] < workflow.index("mcp__higgsfield__generate_image") < workflow.index("vocab.py add")
-    has_all(workflow, "`ensure-running` exit 1: print its stdout", "nothing is generated or written")
+    has_all(workflow, "`ensure-running` exit 1: print its stdout as is", "and stop. nothing is generated or written")
 
 
 def test_c26_lookup_matches():
     with servers() as (anki, web):
-        first = anki.seed("draft", "a preliminary version of a text", pos="noun")
-        second = anki.seed("Draft", "a current of cool air in a room", pos="noun", deck="Reading::Novels")
+        first = anki.seed("draft", "a preliminary version of a text", pos="noun", tags=())
+        second = anki.seed("Draft", "a current of cool air in a room", pos="noun", deck="Reading::Novels", tags=("vocab", INCOMPLETE), Image="")
         anki.seed("drafty", "letting cold air in", pos="adjective")
         anki.seed("draft", "a note of another type", model="Other Type")
         found = json.loads(ok(run_vocab("lookup", "draft", anki=anki, web=web)))
@@ -859,29 +992,24 @@ def test_c27_lookup_no_match():
 def test_c28_sense_question():
     has_all(
         skill_text(),
-        "without a sentence whose word has more than one common sense",
-        "two to four senses",
-        "part of speech plus a one-line definition",
-        "picks one or more",
-        "every sense picked becomes its own note",
-        "an entry with a sentence gets no sense question",
+        "an entry without a sentence whose word has more than one common sense gets a question listing two to four senses, each as part of speech plus a one-line definition",
+        "the user picks one or more, and every sense picked becomes its own note",
+        "an entry with a sentence gets no sense question: the sense is the one the sentence uses",
     )
 
 
 def test_c29_already_carded_instruction():
     has_all(
         skill_text(),
-        "when `lookup` returns notes for a headword",
-        "show the senses already carded and ask whether to add a new one",
-        "uses a sense already carded",
-        '`"skip": true`',
-        "generate no image for it",
+        "when `lookup` returns notes for a headword and the entry has no sentence, show the senses already carded and ask whether to add a new one",
+        "when `lookup` returns notes for a headword and the entry's sentence uses a sense already carded, the entry is skipped: pass it to `add` with `\"skip\": true`",
+        "and generate no image for it",
     )
 
 
 def test_c30_skipped_entry():
     with servers() as (anki, web):
-        out = ok(add([skipped()], anki, web))
+        out = ok(add([dict(entry(image_url=web.url + "/img/scene.png"), skip=True)], anki, web))
     lines = out.splitlines()
     assert lines[0] == f"skipped already in Anki: reluctant (adjective) - {DEFINITION}"
     assert lines[-1] == "added 0 · incomplete 0 · skipped 1 (already in Anki) · failed 0"
@@ -893,20 +1021,14 @@ def test_c30_skipped_entry():
 def test_c31_one_stop():
     has_all(
         skill_text(),
-        "stop exactly once",
-        "carrying every question of the call",
-        "before anything is generated for any entry",
-        "print the understood list",
-        "one line per entry: headword, part of speech",
-        "`your sentence`",
-        "`generated sentence`",
-        "go on without a stop",
+        "one question or more: stop exactly once, with one message carrying every question of the call, before anything is generated for any entry",
+        "no question: print the understood list (one line per entry: headword, part of speech, then `your sentence` or `generated sentence`) and go on without a stop",
     )
 
 
 def test_c32_empty_input():
     text = skill_text()
-    has_all(text, "no entry and no `--repair`", "print the usage line and stop")
+    has_all(text, "no entry and no `--repair`: print the usage line and stop")
     assert any(line.startswith("usage: /anki-english-vocab ") for line in text.splitlines())
 
 
@@ -967,6 +1089,10 @@ def test_c36_reminder_line():
     assert out.splitlines()[-1] == "2 incomplete cards in Anki; run /anki-english-vocab --repair"
 
     with servers() as (anki, web):
+        out = ok(add([entry(image_url=None)], anki, web))
+    assert out.splitlines()[-1] == "1 incomplete cards in Anki; run /anki-english-vocab --repair"
+
+    with servers() as (anki, web):
         out = ok(add([entry()], anki, web))
     assert {"query": "tag:vocab::incomplete"} in anki.params("findNotes")
     assert "incomplete cards in Anki" not in out
@@ -979,7 +1105,10 @@ def test_c37_bad_entries_refused():
         broken = entry(image_url=None)
         del broken["definition"]
         line = refused(run_vocab("add", anki=anki, web=web, stdin=json.dumps({"entries": [entry(image_url=None, word="dwell"), broken]})))
+        unfinished = {"skip": True, "word": "thrive", "part_of_speech": "verb"}
+        skip_line = refused(run_vocab("add", anki=anki, web=web, stdin=json.dumps({"entries": [entry(image_url=None, word="dwell"), unfinished]})))
     assert "reluctant" in line and "definition" in line, line
+    assert "thrive" in skip_line and "definition" in skip_line, skip_line
     assert web.tts == []
     assert "addNote" not in anki.actions()
 
@@ -990,6 +1119,7 @@ AUDIO = ("WordAudio", "SentenceAudio")
 MISSING = {
     "tts-401": ({"tts_status": 401}, AUDIO, ("word audio: HTTP 401", "sentence audio: HTTP 401")),
     "tts-500": ({"tts_status": 500}, AUDIO, ("word audio: HTTP 500", "sentence audio: HTTP 500")),
+    "tts-202": ({"tts_status": 202}, AUDIO, ("word audio: HTTP 202", "sentence audio: HTTP 202")),
     "key-unset": ({"key": None}, AUDIO, ("word audio: ELEVENLABS_API_KEY", "sentence audio: ELEVENLABS_API_KEY")),
     "voice-unset": ({"voice": None}, AUDIO, ("word audio: ELEVENLABS_VOICE_ID", "sentence audio: ELEVENLABS_VOICE_ID")),
     "no-image-url": ({"image_url": None}, ("Image",), ("image: no result URL",)),
@@ -1010,6 +1140,7 @@ def test_c38_missing_medium(cause):
     for name in MEDIA_FIELDS:
         assert (note["fields"].get(name, "") == "") == (name in empty), (name, note["fields"])
     assert note["tags"] == ["vocab", INCOMPLETE]
+    assert anki.actions().count("sync") == 1
     line = out.splitlines()[0]
     assert line.startswith("incomplete "), line
     for reason in reasons:
@@ -1039,6 +1170,8 @@ def test_c39_unset_variable_line(unset, variable):
     hints = [line for line in out.splitlines() if variable in line and "/anki-english-vocab --repair" in line]
     assert len(hints) == 1, out
     assert "export" in hints[0]
+    [other] = {"ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID"} - {variable}
+    assert other not in hints[0]
 
 
 def test_c40_pending_list():
@@ -1085,23 +1218,40 @@ def test_c41_repair_writes_only_empty_fields():
     assert re.fullmatch(r"\[sound:stored-.+\.mp3\]", updates[second]["WordAudio"])
 
 
+def test_c41_repair_image_follows_its_note_id():
+    with servers() as (anki, web):
+        web.images["/img/other.jpg"] = (200, "image/jpeg", JPEG)
+        first = anki.seed("dwell", "to keep thinking about something", tags=("vocab", INCOMPLETE), Image="")
+        second = anki.seed("thrive", "to grow strong and healthy", tags=("vocab", INCOMPLETE), Image="")
+        images = [{"note_id": second, "url": web.url + "/img/other.jpg"}, {"note_id": first, "url": web.url + "/img/scene.png"}]
+        ok(run_vocab("repair", anki=anki, web=web, stdin=json.dumps({"images": images})))
+
+    def shown(note_id: int) -> bytes:
+        return anki.media[re.fullmatch(r'<img src="(.+)">', anki.notes[note_id]["fields"]["Image"]).group(1)]
+
+    assert shown(first) == PNG
+    assert shown(second) == JPEG
+
+
 def test_c42_repair_image_instruction():
     repair = section(skill_text(), "### Repair")
-    has_all(repair, "mcp__higgsfield__generate_image", "the same call as step 4", "from the `sentence` that `pending` printed")
+    has_all(repair, "for every note whose `missing` holds `image`, generate the image with the same call as step 4, its scene taken from the `sentence` that `pending` printed")
+    assert "mcp__higgsfield__generate_image" in section(skill_text(), "### Step 4")
 
 
 def test_c43_repair_tags_and_total():
     with servers() as (anki, web):
         filled = anki.seed("dwell", "to keep thinking about something", tags=("vocab", INCOMPLETE), SentenceAudio="")
         by_hand = anki.seed("draft", DUPLICATE, tags=("vocab", INCOMPLETE))
-        stuck = anki.seed("give up", "to stop trying", tags=("vocab", INCOMPLETE), Image="")
+        stuck = anki.seed("give up", "to stop trying", tags=("vocab", INCOMPLETE), SentenceAudio="", Image="")
         out = ok(run_vocab("repair", anki=anki, web=web, stdin=json.dumps({"images": [{"note_id": stuck, "error": "generation refused"}]})))
     untagged = set()
     for params in anki.params("removeTags"):
         assert params["tags"] == INCOMPLETE
         untagged |= set(params["notes"])
     assert untagged == {filled, by_hand}
-    assert [p["note"]["id"] for p in anki.params("updateNoteFields")] == [filled]
+    assert [p["note"]["id"] for p in anki.params("updateNoteFields")] == [filled, stuck]
+    assert set(anki.params("updateNoteFields")[1]["note"]["fields"]) == {"SentenceAudio"}
     assert INCOMPLETE not in anki.notes[filled]["tags"]
     assert INCOMPLETE not in anki.notes[by_hand]["tags"]
     assert INCOMPLETE in anki.notes[stuck]["tags"]
@@ -1115,7 +1265,7 @@ def test_c44_nothing_to_repair():
         assert ok(run_vocab("repair", anki=anki, web=web)).strip() == "nothing to repair"
     assert web.tts == [] and web.gets == []
     assert "updateNoteFields" not in anki.actions()
-    has_all(section(skill_text(), "### Repair"), "`nothing to repair`", "stop without calling `mcp__higgsfield__generate_image`")
+    has_all(section(skill_text(), "### Repair"), "when it prints `nothing to repair`, show that line and stop without calling `mcp__higgsfield__generate_image`")
 
 
 # --- S6: one AnkiConnect client for both skills -------------------------------------------
@@ -1153,6 +1303,10 @@ def test_c45_one_client():
     assert "urllib" not in imported_modules(ANKI_CARDS)
     assert "ankiconnect" in imported_modules(ANKI_CARDS)
     assert "ankiconnect" in imported_modules(VOCAB)
+    with servers() as (anki, web):
+        ok(add([entry()], anki, web, env=base_env(ANKICONNECT_API_KEY="proof-anki-key")))
+    assert anki.requests
+    assert [r["action"] for r in anki.requests if r.get("key") != "proof-anki-key"] == []
 
 
 def test_c46_installed_scripts_run(tmp_path):
@@ -1252,16 +1406,14 @@ def test_c53_note_types_reference():
 def test_c54_drafting_rules():
     has_all(
         RULES.read_text("utf-8"),
-        "dictionary form",
-        "`form_note`",
-        "inflected form",
-        "one line of plain English",
-        "PT-BR",
-        "never rewrite the user's sentence",
-        "the headword or one of its inflections",
-        "two to four senses",
-        "style suffix",
-        "flat illustration",
+        "`word` is the dictionary form",
+        "when `found` is an inflected form, write `form_note` as",
+        "`definition` is one line of plain English",
+        "`translation` is the PT-BR equivalent of that sense",
+        "never rewrite the user's sentence. send it character for character",
+        "write one English sentence of 8 to 16 words that contains the headword or one of its inflections",
+        "list two to four senses, the most frequent first, each as part of speech plus a one-line definition",
+        "end the prompt with the style suffix, unchanged: `flat illustration, solid colours, simple background, no text in the image.`",
     )
 
 
@@ -1269,17 +1421,10 @@ def test_c55_readme():
     text = README.read_text("utf-8")
     has_all(section(text, "## Prerequisites"), "ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID", "Higgsfield MCP")
     assert any(line.startswith("| `/anki-english-vocab") for line in section(text, "## Commands").splitlines())
-    assert any("install.sh" in line and "shared/" in line and "symlink" in line for line in text.splitlines())
+    has_all(text, "install with `install.sh`, not by copying a skill folder: `anki-cards` and `anki-english-vocab` reach `shared/ankiconnect.py` through the symlink")
 
 
 # --- extra tests beyond the checks -----------------------------------------------------
-
-
-def test_bold_skips_a_longer_word():
-    with servers() as (anki, web):
-        ok(add([entry("art", "noun", "works made to be looked at", "arte", "The party had art on every wall.", "art")], anki, web))
-    [note] = anki.added()
-    assert note["fields"]["Sentence"] == "The party had <b>art</b> on every wall."
 
 
 def test_failure_does_not_stop_the_run():
@@ -1310,8 +1455,31 @@ def test_lookup_several_headwords():
 
 def test_image_error_is_the_reason():
     with servers() as (anki, web):
-        out = ok(add([entry(image_url=None, image_error="generation refused")], anki, web))
-    assert "image: generation refused" in out.splitlines()[0]
+        out = ok(add([entry(image_url=None, image_error="job failed:\ncontent policy")], anki, web))
+    lines = out.splitlines()
+    assert "image: job failed: content policy" in lines[0]
+    assert len(lines) == 3, out
+
+
+def test_wrong_types_refused():
+    with servers() as (anki, web):
+        line = refused(run_vocab("add", anki=anki, web=web, stdin=json.dumps({"entries": [entry(image_url=None), entry("dwell", found=True, image_url=None)]})))
+        refused(run_vocab("add", anki=anki, web=web, stdin=json.dumps({"entries": [entry(image_url=7)]})))
+        anki.seed("thrive", "to grow strong", tags=("vocab", INCOMPLETE), Image="")
+        refused(run_vocab("repair", anki=anki, web=web, stdin=json.dumps({"images": 5})))
+    assert "dwell" in line and "found" in line, line
+    assert web.tts == [] and web.gets == []
+    assert "addNote" not in anki.actions() and "updateNoteFields" not in anki.actions()
+
+
+def test_note_deleted_between_two_requests_is_ignored():
+    with servers() as (anki, web):
+        kept = anki.seed("dwell", "to keep thinking about something", tags=("vocab", INCOMPLETE), WordAudio="")
+        anki.ghosts.append(kept + 500)
+        found = json.loads(ok(run_vocab("lookup", "dwell", anki=anki, web=web)))
+        pending = json.loads(ok(run_vocab("pending", anki=anki, web=web)))
+    assert [item["note_id"] for item in found] == [kept]
+    assert [item["note_id"] for item in pending] == [kept]
 
 
 def test_add_with_anki_down():
@@ -1324,7 +1492,7 @@ def test_add_with_anki_down():
 
 def test_repair_without_the_key():
     with servers() as (anki, web):
-        stuck = anki.seed("dwell", "to keep thinking about something", tags=("vocab", INCOMPLETE), WordAudio="")
+        stuck = anki.seed("dwell", "to keep thinking about something", tags=("vocab", INCOMPLETE), WordAudio="", SentenceAudio="")
         out = ok(run_vocab("repair", anki=anki, web=web, key=None))
     assert web.tts == []
     assert "updateNoteFields" not in anki.actions()
