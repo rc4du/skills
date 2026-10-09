@@ -13,6 +13,7 @@ Sources:
 - shell of 2026-10-07: `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` are both exported, so Unresolved 1 no longer blocks C49; Anki is closed; `~/.claude/skills/` already holds symlinks for the three existing skills
 - conversation, 2026-10-07 - Carlos's answers before the first commit: the real run of C49 is authorised with `reluctant: She was reluctant to leave.` and the note stays in his collection ("Rodar e manter"); commits go straight to `main`, as for the three earlier skills; `./install.sh` is run at the end to link the new skill into `~/.claude/skills`
 - real run, 2026-10-08, following `SKILL.md` on Carlos's collection: `ensure-running` opened Anki; `ensure-model` created `Learn Vocab`; `lookup reluctant` printed `[]`; `mcp__higgsfield__generate_image` answered `{"results": [{"id": "<job>", "status": "pending"}]}` with no URL, and `mcp__higgsfield__jobs_wait` returned `status: "completed"` with `result_url` (a `.png` on CloudFront, `content-type: image/png`, 998,240 bytes); `add` stored the image and added note `1791512639536` to `English::Vocabulary`; both ElevenLabs requests answered `HTTP 402` (`paid_plan_required`: "Free users cannot use library voices via the API" - the exported `ELEVENLABS_VOICE_ID` is a Voice Library voice on a free plan), so the note was written without audio and tagged `vocab::incomplete`, as criterion 21 says; `sync` answered `auth not configured`, one line, exit 0; `pending` lists the note with `missing: ["word_audio", "sentence_audio"]`. C49 stays red until a voice the plan covers is set and `--repair` runs
+- review, 2026-10-09, before the Verifier: five independent reviewers over `23ff206..HEAD` (criteria, fidelity to the installed add-on, mutation of the proofs, following `SKILL.md` cold, the client extraction), each finding handed to a skeptic told to refute it; 32 confirmed, 18 dismissed. Three defects in `vocab.py` became C56-C58; the proofs that let a mutant live were tightened without changing their checks; the extraction came back clean (56 of 57 command-line scenarios byte-identical, the 57th a traceback's module name)
 
 ## Out of scope
 
@@ -34,6 +35,7 @@ Adds `shared/ankiconnect.py` (the HTTP client lifted out of `skills/anki-cards/s
 | Shared client (task, Decided 4) | `sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "shared"))` then `import ankiconnect`, in `anki.py` and `vocab.py` - the first import in this repository that leaves the skill folder | byte-identical copies with a test (`serve_and_wait.py` today) - every change made twice |
 | Media transport (task, Decided 5) | `storeMediaFile {"filename", "data": <base64>}`, then the returned name written into the field as `[sound:<name>]` or `<img src="<name>">` | `audio` / `picture` inside `addNote` - the add-on's `addMedia` appends the exception text to the field when a download fails |
 | The image URL comes from a second MCP tool (found by the real run) | `mcp__higgsfield__generate_image` answers a job (`results[0].id`, `status: "pending"`); `mcp__higgsfield__jobs_wait {"jobs": [{"index", "job_id"}]}` returns `result_url` once `status` is `completed`; `allowed-tools` lists both, and criterion 10's one `generate_image` call per entry stands. Forced: the first tool never returns a URL | `generate_image` alone in `allowed-tools` (Unresolved 14 as written) - the agent has no URL to pass, so every note would be written without its image |
+| Stored media never replaces a file (found by the review) | `storeMediaFile {"filename", "data", "deleteExisting": false}`; Anki keeps a file of that name with other bytes and returns a renamed one, which is what the field gets. Forced by the task's Impact row "nothing existing is modified": names derive from `Key`, so an entry refused as a duplicate asks for the names of the note that exists | the add-on default `deleteExisting: true` - the refused entry's sentence audio and image replace the files the existing note plays and shows |
 | Collaborators of the shared wait are keyword arguments | `ankiconnect.wait_until_up(closing, wait, *, alive=alive, time=time, subprocess=subprocess, platform=platform)`; `anki.py` passes its own module globals and keeps `check_permission(slug)` as a wrapper. Forced by criterion 27: the byte-identical suite replaces those five names on the `anki` module | the shared function reading its own globals, the convention everywhere else in this repository - `test_c21` would poll the real clock for 30 s and launch the real `open -a Anki` |
 
 - `decks` stays the `anki.py decks` subcommand, one `request("deckNames")` with that skill's own error lines; the task's Impact row lists it in the shared client, but the vocabulary skill never lists decks, so there is nothing to share
@@ -58,6 +60,7 @@ Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c01_note_payloa
 
 **C2** (crit. 2) - For a given sentence, `Sentence` with its single `<b>` and `</b>` removed equals the sentence character for character, and the bold wraps the first whole-word occurrence of `found` in the case it has in the sentence (4 sentences: capitalised at the start, quotes and an apostrophe, non-ASCII characters, the word twice)
 Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c02_given_sentence_untouched`
+Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c02_whole_word`
 
 **C3** (crit. 2) - `references/drafting-rules.md` states that an entry without a sentence gets one English sentence written by the agent that contains the headword or one of its inflections, with `found` set to that form
 Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c03_generated_sentence_rule`
@@ -120,6 +123,15 @@ Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c21_key_never_p
 
 **C22** (Unresolved 10) - The three media file names of a note are the same on a second run for the same `Key` and differ for another `Key`; the audio names end in `.mp3` and the image name takes the extension of the `Content-Type` received (`image/png` → `.png`, `image/jpeg` → `.jpg`)
 Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c22_media_file_names`
+
+**C56** (crit. 12, 21, found by the review) - A request that fails below HTTP leaves that medium missing with a reason, the run goes on and exits 0, and the key is in no line of output: a key whose exported value ends in a carriage return (`word audio: request failed`), an image answer cut short of its `Content-Length`, an image answer of zero bytes (`image: empty answer`); the entry after the failing one is still added
+Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c56_transport_failures`
+
+**C57** (task Impact "nothing existing is modified", found by the review) - Every `storeMediaFile` request carries `deleteExisting: false`, and after an entry is refused as a duplicate of a note written earlier, the files behind that note's `SentenceAudio` and `Image` hold the bytes they held before
+Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c57_refused_duplicate_keeps_existing_media`
+
+**C58** (crit. 8 with crit. 2, found by the review) - The sentence audio is requested with the sentence as given when it holds `&`, `<` and `>` that are not markup, including a sequence that reads as an entity (`Tom & Jerry were reluctant if x < y and y > z, cats&notes too.`)
+Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c58_sentence_audio_keeps_symbols`
 
 ### S3 - Questions before anything is spent (crit. 13-17, Unresolved 6, 17, 19) · 4 files · ~85 KB · ~21k
 
@@ -184,6 +196,7 @@ Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c40_pending_lis
 
 **C41** (crit. 23) - `repair` sends, for a pending note, one `updateNoteFields` whose `fields` hold only the media fields that were empty; a field that had a value is not in the request; the audio requests carry the note's own `Word` and its `Sentence` without HTML, and the image comes from the URL given for that `note_id`
 Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c41_repair_writes_only_empty_fields`
+Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c41_repair_image_follows_its_note_id`
 
 **C42** (crit. 23, Unresolved 18) - `SKILL.md` states that on `--repair` a missing image is generated with the same `generate_image` call of C18, its prompt built from the `sentence` that `pending` printed
 Proof: `uv run --script tests/test_anki_english_vocab.py -k test_c42_repair_image_instruction`
@@ -251,7 +264,8 @@ Written although the profile is `light`, because the sets are named in the sourc
 | --- | --- | --- |
 | `Learn Vocab` fields (10) | `Key` C1 · `Word` C1 · `WordAudio` C15 · `Image` C19 · `PartOfSpeech` C1 · `Definition` C1 · `Translation` C1 · `Sentence` C2 · `SentenceAudio` C15 · `FormNote` C4 | - |
 | entry states, States diagram (4) | `added` · `incomplete` · `skipped` · `failed` - one entry each in C33 | - |
-| causes of a missing medium, crit. 21 (7) | status 401 · status 500 · key unset · voice unset · no result URL · download 404 in C38 `test_c38_missing_medium` · timeout in C38 `test_c38_tts_timeout` | - |
+| causes of a missing medium, crit. 21 (7) | status 401 · status 500 · key unset · voice unset · no result URL · download 404 in C38 `test_c38_missing_medium` (which also runs a 202) · timeout in C38 `test_c38_tts_timeout` | - |
+| failures below HTTP, found by the review (3) | invalid header value · answer cut short · empty answer - all in C56 | - |
 | media fields (3) | `WordAudio` C15 · `SentenceAudio` C15 · `Image` C19 | - |
 | deck precedence, crit. 6 (3) | `--deck` · `ANKI_VOCAB_DECK` · default - all in C8 | - |
 | `VOCAB_TTS_PROVIDER` values (4) | unset · empty · `elevenlabs` in C16 · other in C17 | - |
@@ -262,7 +276,7 @@ Written although the profile is `light`, because the sets are named in the sourc
 | callers of the shared client (2) | `anki.py` C47 · `vocab.py` C46, C26 | - |
 | Unresolved defaults (19) | 1 C49 · 2 C38 (voice unset) · 3 C12 · 4 C1 · 5 C1 · 6 C26 · 7 Landing · 8 C2 (no warning line) · 9 C11 · 10 C22 · 11 C14 · 12 C19 · 13 C48 · 14 C51 · 15 C33 · 16 C33 · 17 C32 · 18 C42 · 19 C28, C29 | - |
 
-- Claims naming an exit code, a request shape or a line of output: C1, C7-C10, C12, C15-C17, C19-C24, C26, C27, C30, C33-C41, C43-C46 - each proof runs `vocab.py` as a subprocess against the mock servers; C13 and C14 alone load the module and replace `urllib.request.urlopen`, because they assert what is used when no override is set
+- Claims naming an exit code, a request shape or a line of output: C1, C7-C10, C12, C15-C17, C19-C24, C26, C27, C30, C33-C41, C43-C46, C56-C58 - each proof runs `vocab.py` as a subprocess against the mock servers; C13 and C14 alone load the module and replace `urllib.request.urlopen`, because they assert what is used when no override is set
 - Claims proven as statements in a document, by the task's own rule (Unresolved 19): C3, C18, C25, C28, C29, C31, C32, C42, C54 - none of them is proven by execution, and C49 is the only run that exercises them
 - No other check claims more than the single case its proof exercises
 
