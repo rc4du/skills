@@ -34,6 +34,7 @@ import argparse
 import base64
 import hashlib
 import html
+import http.client
 import json
 import mimetypes
 import os
@@ -125,6 +126,8 @@ MODEL = {
 MEDIA = {"word_audio": ("WordAudio", "word audio"), "sentence_audio": ("SentenceAudio", "sentence audio"), "image": ("Image", "image")}
 ENTRY_KEYS = ("word", "part_of_speech", "definition", "translation", "sentence")
 SKIP_KEYS = ("word", "part_of_speech", "definition")
+OPTIONAL_KEYS = ("found", "form_note", "image_url", "image_error")
+MARKUP = re.compile(r"</?[A-Za-z][^>]*>")
 
 
 class MediaError(Exception):
@@ -141,7 +144,7 @@ def one_line(text) -> str:
 
 
 def plain(text: str) -> str:
-    return html.unescape(re.sub(r"<[^>]+>", "", text)).strip()
+    return html.unescape(MARKUP.sub("", text)).strip()
 
 
 def fetch(req) -> tuple[bytes, str]:
@@ -149,12 +152,18 @@ def fetch(req) -> tuple[bytes, str]:
         with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as response:
             if response.status != 200:
                 raise MediaError(f"HTTP {response.status}")
-            return response.read(), response.headers.get_content_type()
+            data, content_type = response.read(), response.headers.get_content_type()
     except urllib.error.HTTPError as exc:
         raise MediaError(f"HTTP {exc.code}") from exc
     except (urllib.error.URLError, OSError) as exc:
         timed_out = isinstance(getattr(exc, "reason", exc), TimeoutError)
         raise MediaError("timed out" if timed_out else "no answer") from exc
+    except (http.client.HTTPException, ValueError) as exc:
+        # the text of these can hold the request headers, so it never reaches the output
+        raise MediaError("request failed") from exc
+    if not data:
+        raise MediaError("empty answer")
+    return data, content_type
 
 
 def elevenlabs(text: str) -> bytes:
@@ -188,7 +197,9 @@ def media_name(key: str, word: str, kind: str, extension: str) -> str:
 
 
 def store(name: str, data: bytes) -> str:
-    return request("storeMediaFile", {"filename": name, "data": base64.b64encode(data).decode("ascii")}, timeout=60.0)
+    # deleteExisting off: a name already taken by other bytes comes back renamed instead of replacing a file a note uses
+    params = {"filename": name, "data": base64.b64encode(data).decode("ascii"), "deleteExisting": False}
+    return request("storeMediaFile", params, timeout=60.0)
 
 
 def make_medium(kind: str, tts: Provider, key: str, word: str, sentence: str, image: dict) -> str:
@@ -196,7 +207,7 @@ def make_medium(kind: str, tts: Provider, key: str, word: str, sentence: str, im
         url = image.get("url")
         if not url:
             raise MediaError(image.get("error") or "no result URL")
-        if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+        if not url.lower().startswith(("http://", "https://")):
             raise MediaError("not an http(s) URL")
         data, content_type = fetch(url)
         extension = mimetypes.guess_extension(content_type) or Path(urllib.parse.urlsplit(url).path).suffix
@@ -216,7 +227,7 @@ def make_media(kinds, tts: Provider, key: str, word: str, sentence: str, image: 
         try:
             made[field] = make_medium(kind, tts, key, word, sentence, image)
         except MediaError as exc:
-            reasons.append(f"{label}: {exc}")
+            reasons.append(f"{label}: {one_line(exc)}")
     return made, reasons
 
 
@@ -249,6 +260,9 @@ def read_entries() -> list[dict]:
         missing = [key for key in required if not isinstance(item.get(key), str) or not item[key].strip()]
         if missing:
             sys.exit(f"entry {number} ({item.get('word') or '?'}): missing {', '.join(missing)}")
+        wrong = [key for key in OPTIONAL_KEYS if not isinstance(item.get(key, ""), (str, type(None)))]
+        if wrong:
+            sys.exit(f"entry {number} ({item['word']}): {', '.join(wrong)} must be a string or null")
     return entries
 
 
@@ -275,7 +289,7 @@ def add_entry(item: dict, deck: str, tts: Provider) -> tuple[str, str, list[str]
         "FormNote": "" if found and found.casefold() == word.casefold() else item.get("form_note") or "",
     }
     image = {"url": item.get("image_url"), "error": item.get("image_error")}
-    made, reasons = make_media(MEDIA, tts, key, word, plain(sentence), image)
+    made, reasons = make_media(MEDIA, tts, key, word, MARKUP.sub("", sentence), image)
     fields.update(made)
     tags = [TAG, TAG_INCOMPLETE] if reasons else [TAG]
     try:
@@ -301,7 +315,7 @@ def missing_media(info: dict) -> list[str]:
 
 
 def cmd_ensure_running(args) -> None:
-    ankiconnect.wait_until_up(f"Nothing was generated or written. Then run {COMMAND} again with the same entries.", args.wait)
+    ankiconnect.wait_until_up(f"Nothing was generated or written. Then run the same {COMMAND} call again.", args.wait)
     ankiconnect.check_permission(f"{COMMAND} again")
 
 
@@ -378,7 +392,10 @@ def cmd_pending(_args) -> None:
 
 
 def cmd_repair(args) -> None:
-    images = {str(item.get("note_id")): item for item in read_stdin().get("images") or [] if isinstance(item, dict)}
+    listed = read_stdin().get("images") or []
+    if not isinstance(listed, list):
+        sys.exit('stdin must hold {"images": [...]}')
+    images = {str(item.get("note_id")): item for item in listed if isinstance(item, dict)}
     notes = vocab_notes(f"tag:{TAG_INCOMPLETE}")
     if not notes:
         print("nothing to repair")
