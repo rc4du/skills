@@ -282,10 +282,10 @@ Written although the profile is `light`, because the sets are named in the sourc
 | AnkiConnect actions sent by `vocab.py` (14) | `version` C23 · `requestPermission` C24 · `modelNames` C10 · `createModel` C9 · `findNotes` C26, C36, C40 · `notesInfo` C26 · `getDecks` C26 · `createDeck` C8 · `storeMediaFile` C15 · `addNote` C1 · `sync` C34 · `updateNoteFields` C41 · `removeTags` C43 · none of `audio`/`video`/`picture` C20 | - |
 | drafting rules, crit. 31 (8) | all 8 named in C54 | - |
 | callers of the shared client (2) | `anki.py` C47 · `vocab.py` C46, C26 | - |
-| Unresolved defaults (19) | 1 C49 · 2 C38 (voice unset) · 3 C12 · 4 C1 · 5 C1 · 6 C26 · 7 Landing · 8 C2 (no warning line) · 9 C11 · 10 C22 · 11 C14 · 12 C19 · 13 C48 · 14 C51 · 15 C33 · 16 C33 · 17 C32 · 18 C42 · 19 C28, C29 | - |
+| Unresolved defaults (19) | 1 C49 · 2 C38 (voice unset) · 3 C12 · 4 C1 · 5 C1 · 6 C26 · 7 Landing · 8 C2 (no warning line) · 9 C11 · 10 C22 · 11 C14 · 12 C19 · 13 C48 · 14 C51, C59 · 15 C33 · 16 C33 · 17 C32 · 18 C42 · 19 C28, C29 | - |
 
 - Claims naming an exit code, a request shape or a line of output: C1, C7-C10, C12, C15-C17, C19-C24, C26, C27, C30, C33-C41, C43-C46, C56-C58 - each proof runs `vocab.py` as a subprocess against the mock servers; C13, C14 and `test_c38_tts_timeout` load the module and replace `urllib.request.urlopen` instead; the timeout cause of C38 is therefore proven below the process boundary, a level gap the Verifier named in round 1 and that is kept, the other six causes crossing it
-- Claims proven as statements in a document, by the task's own rule (Unresolved 19): C3, C18, C25, C28, C29, C31, C32, C42, C54 - none of them is proven by execution, and C49 is the only run that exercises them
+- Claims proven as statements in a document, by the task's own rule (Unresolved 19): C3, C18, C25, C28, C29, C31, C32, C42, C54, C59 - none of them is proven by execution, and C49 is the only run that exercises them
 - No other check claims more than the single case its proof exercises
 
 ## Handoff

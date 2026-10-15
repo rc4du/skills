@@ -10,8 +10,8 @@
     uv run --script tests/test_anki_english_vocab.py -m "not anki"    # leave the real Anki alone
 
 `vocab.py` runs as a subprocess against a mock AnkiConnect on ANKICONNECT_URL and a mock HTTP
-server on ELEVENLABS_URL that also serves the images. Two proofs load the module and replace
-`urllib.request.urlopen` instead. The test marked `anki` reads the real AnkiConnect on
+server on ELEVENLABS_URL that also serves the images. Three proofs (C13, C14 and the timeout case
+of C38) load the module and replace `urllib.request.urlopen` instead. The test marked `anki` reads the real AnkiConnect on
 127.0.0.1:8765 and writes nothing: it checks the note the real run of the skill left there.
 """
 
